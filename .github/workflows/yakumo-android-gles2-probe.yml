@@ -50,7 +50,7 @@ jobs:
             -DCMAKE_TOOLCHAIN_FILE="$ANDROID_SDK_ROOT/ndk/21.4.7075529/build/cmake/android.toolchain.cmake" \
             -DANDROID_ABI=armeabi-v7a \
             -DANDROID_PLATFORM=android-22 \
-            -DCMAKE_BUILD_TYPE=Release \\
+            -DCMAKE_BUILD_TYPE=Release \
             -DYAKUMO_SOURCE_DIR="$GITHUB_WORKSPACE/Yakumo-Android-Legacy/upstream"
           cmake --build build-gles2-backend --parallel 2
 
