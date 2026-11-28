@@ -56,7 +56,7 @@ GLenum primitive_mode(PrimitiveType type) {
     case PrimitiveType::Triangles: return GL_TRIANGLES;
     case PrimitiveType::TriangleStrip: return GL_TRIANGLE_STRIP;
     case PrimitiveType::TriangleFan: return GL_TRIANGLE_FAN;
-    case PrimitiveType::Sprites: return 0;
+    case PrimitiveType::Sprites: return GL_TRIANGLES;
     }
     return 0;
 }
@@ -164,9 +164,45 @@ bool Gles2Renderer::submit(const DrawCall &draw) {
     const GLenum mode = primitive_mode(draw.primitive);
     if (!mode) return false;
 
+    const auto source_vertex = [&draw](std::size_t ordinal) -> const Vertex * {
+        const std::size_t index = draw.indices.empty() ? ordinal : draw.indices[ordinal];
+        return index < draw.vertices.size() ? &draw.vertices[index] : nullptr;
+    };
+
+    std::vector<Vertex> expanded_sprites;
+    const std::vector<Vertex> *input_vertices = &draw.vertices;
+    if (draw.primitive == PrimitiveType::Sprites) {
+        const std::size_t count = draw.indices.empty() ? draw.vertices.size() : draw.indices.size();
+        if ((count & 1u) != 0u) return false;
+        expanded_sprites.reserve((count / 2u) * 6u);
+        for (std::size_t i = 0; i + 1u < count; i += 2u) {
+            const Vertex *first = source_vertex(i);
+            const Vertex *second = source_vertex(i + 1u);
+            if (!first || !second) return false;
+            Vertex a = *first;
+            const Vertex &b = *second;
+            a.position[2] = b.position[2];
+            a.color = b.color;
+            a.normal = b.normal;
+            Vertex top_right = b;
+            top_right.position[1] = a.position[1];
+            top_right.texcoord[1] = a.texcoord[1];
+            Vertex bottom_left = a;
+            bottom_left.position[1] = b.position[1];
+            bottom_left.texcoord[1] = b.texcoord[1];
+            expanded_sprites.push_back(a);
+            expanded_sprites.push_back(top_right);
+            expanded_sprites.push_back(b);
+            expanded_sprites.push_back(a);
+            expanded_sprites.push_back(b);
+            expanded_sprites.push_back(bottom_left);
+        }
+        input_vertices = &expanded_sprites;
+    }
+
     std::vector<GlesVertex> vertices;
-    vertices.reserve(draw.vertices.size());
-    for (const Vertex &source : draw.vertices) {
+    vertices.reserve(input_vertices->size());
+    for (const Vertex &source : *input_vertices) {
         GlesVertex vertex{};
         if (draw.through) {
             vertex.position[0] = source.position[0] * (2.0f / 480.0f) - 1.0f;
@@ -216,7 +252,7 @@ bool Gles2Renderer::submit(const DrawCall &draw) {
         glDisable(GL_CULL_FACE);
     }
 
-    if (draw.indices.empty()) {
+    if (draw.primitive == PrimitiveType::Sprites || draw.indices.empty()) {
         glDrawArrays(mode, 0, static_cast<GLsizei>(vertices.size()));
     } else {
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, index_buffer_);
