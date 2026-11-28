@@ -1,0 +1,55 @@
+# GLES2 renderer port — implementation checkpoint
+
+Pinned upstream: TeamGDB/Yakumo `b63d652d1fa79dcc8a3e392f2cbb27e3d985f7f4`.
+
+Target: Philips QM152E class device, Android 5.1 / API 22, ARMv7, Mali-450 MP, OpenGL ES 2.0.
+
+## Important source-level discovery
+
+The PSP GE parser is already independent of Vulkan. `host/gpu/ge_state.hpp` defines `DrawCall`, decoded `Vertex` data, textures, render targets, blend/depth/alpha state, viewport, fog and lighting. `GeState` emits those calls through a sink. This means a GLES2 backend does not need to reimplement the PSP display-list parser.
+
+The backend boundary is currently hidden inside `VulkanRenderer::submit(const DrawCall&, const GuestMemory&)`. The existing Vulkan implementation then performs GPU vertex decode, batching, texture caching, framebuffer targets, frame presentation, readback and UI composition. The GLES2 backend should consume the already-decoded `DrawCall::vertices` first and leave `DrawCall::raw_vertices` unused.
+
+## First shader checkpoint
+
+The files in `gles2-shaders/` are an initial GLSL ES 1.00 shader pair for a deliberately limited first renderer milestone:
+
+- object-space position transformed by a host-provided matrix;
+- through-mode screen coordinates;
+- vertex color and UV interpolation;
+- decoded guest texture sampling;
+- PSP texture functions: modulate, decal, blend and replace;
+- optional UV rectangle clamp for through-mode tiles;
+- linear fog;
+- PSP alpha-test comparisons.
+
+They intentionally do not yet implement PSP per-vertex lighting, separate specular, sharp-bilinear filtering, GPU raw-vertex decoding, frame interpolation, or the complete render-state mapping. They are source assets, not yet wired into the upstream CMake build and not yet validated by a GLES compiler or the television.
+
+## Backend extraction plan
+
+1. Keep `GeState`, `DrawCall`, CPU texture decoding and HLE/kernel untouched.
+2. Extract the non-graphics window/input/touch/frame-control surface from `VulkanRenderer` into a backend-neutral renderer contract. Keep the existing class/API available to desktop builds while this happens.
+3. Add `Gles2Renderer` for Android legacy builds. Initially it uses SDL's GLES context and GLES2 calls, with CPU-decoded vertices and textures.
+4. Add a 480x272 RGBA offscreen framebuffer (FBO) and depth buffer. Render the PSP display into that target, then scale it to the Android window.
+5. Implement state translation in a fixed order: viewport/scissor, culling, depth test/write, blend factors/equation, texture filtering/wrapping, alpha test, color mask/clear mode.
+6. Add lighting as a second shader milestone. The upstream Vulkan vertex shader evaluates up to four PSP lights, material update masks, specular and reverse normals; this logic must be ported deliberately, not silently omitted.
+7. Port readback/writeback for guest VRAM copies and movie frame uploads before claiming game compatibility.
+8. Replace Dear ImGui's Vulkan renderer backend with its OpenGL ES 2-compatible path, or temporarily disable the overlay UI while the game renderer is proven. SDL input and touch controls should remain.
+9. Disable Vulkan-only features for this build: raw vertex SSBO decode, specialization-constant pipelines, interpolation scratch buffers, GPU timestamps and Vulkan descriptor pools.
+
+## Memory policy for a 1 GiB device
+
+- Start at native 480x272; do not allocate the Vulkan renderer's 32 MiB-per-frame vertex regions or 3-frame interpolation buffers.
+- Use a bounded CPU vertex staging buffer sized from measured draw volume, with a hard overflow diagnostic.
+- Keep the guest texture cache bounded and evict least-recently-used entries.
+- Use one or two framebuffer targets, not one high-resolution target per observed VRAM address.
+- Turn off HD replacement textures, MMPX, sharp-bilinear and frame interpolation in the first target build.
+- Keep movie decode buffers bounded and measure peak RSS before enabling higher resolutions.
+
+## Not yet done
+
+- No upstream renderer source has been changed.
+- No GLES2 renderer class is integrated.
+- These shaders have not been compiled or run on the target GPU.
+- The Android app still needs the Vulkan dependency removed and a GLES2 UI path selected.
+- No working Yakumo APK is claimed.
