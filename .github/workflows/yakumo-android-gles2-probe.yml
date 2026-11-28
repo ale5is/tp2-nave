@@ -6,7 +6,7 @@ on:
       - yakumo-android-legacy
     paths:
       - "Yakumo-Android-Legacy/android-gles2-probe/**"
-      - ".github/workflows/android-gles2-probe.yml"
+      - ".github/workflows/yakumo-android-gles2-probe.yml"
   workflow_dispatch:
 
 jobs:
