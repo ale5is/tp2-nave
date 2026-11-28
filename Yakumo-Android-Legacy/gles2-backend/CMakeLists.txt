@@ -15,6 +15,6 @@ target_include_directories(yakumo_gles2_backend PUBLIC
     "${YAKUMO_SOURCE_DIR}/include"
 )
 
-target_compile_features(yakumo_gles2_backend PUBLIC cxx_std_17)
+target_compile_features(yakumo_gles2_backend PUBLIC cxx_std_20)
 target_compile_options(yakumo_gles2_backend PRIVATE -Wall -Wextra -Wconversion)
 target_link_libraries(yakumo_gles2_backend PUBLIC GLESv2)
