@@ -7,6 +7,7 @@ on:
     paths:
       - "Yakumo-Android-Legacy/android-gles2-probe/**"
       - "Yakumo-Android-Legacy/gles2-shaders/**"
+      - "Yakumo-Android-Legacy/gles2-backend/**"
       - ".github/workflows/yakumo-android-gles2-probe.yml"
   workflow_dispatch:
 
@@ -43,6 +44,15 @@ jobs:
         run: |
           sdkmanager "platforms;android-30" "build-tools;30.0.3" "ndk;21.4.7075529" "cmake;3.18.1"
 
+      - name: Compile standalone GLES2 backend for ARMv7
+        run: |
+          cmake -S Yakumo-Android-Legacy/gles2-backend -B build-gles2-backend \
+            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_SDK_ROOT/ndk/21.4.7075529/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=armeabi-v7a \
+            -DANDROID_PLATFORM=android-22 \
+            -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-gles2-backend --parallel 2
+
       - name: Set up Java 11 for legacy Gradle
         uses: actions/setup-java@v4
         with:
@@ -54,7 +64,7 @@ jobs:
         with:
           gradle-version: "6.7.1"
 
-      - name: Build ARMv7 APK
+      - name: Build ARMv7 API 22 diagnostic APK
         working-directory: Yakumo-Android-Legacy/android-gles2-probe
         run: gradle --no-daemon :app:assembleDebug
 
