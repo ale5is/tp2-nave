@@ -6,6 +6,7 @@ on:
       - yakumo-android-legacy
     paths:
       - "Yakumo-Android-Legacy/android-gles2-probe/**"
+      - "Yakumo-Android-Legacy/gles2-shaders/**"
       - ".github/workflows/yakumo-android-gles2-probe.yml"
   workflow_dispatch:
 
@@ -18,6 +19,13 @@ jobs:
         with:
           submodules: recursive
 
+      - name: Validate GLES 2.0 shader sources
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y glslang-tools
+          glslangValidator -S vert Yakumo-Android-Legacy/gles2-shaders/ge.vert
+          glslangValidator -S frag Yakumo-Android-Legacy/gles2-shaders/ge.frag
+
       - name: Set up Java 17 for Android SDK tools
         uses: actions/setup-java@v4
         with:
@@ -26,6 +34,10 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          cmdline-tools-version: "12266719"
+          accept-android-sdk-licenses: true
+          packages: platform-tools
 
       - name: Install pinned Android components
         run: |
