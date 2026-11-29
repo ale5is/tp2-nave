@@ -208,6 +208,8 @@ void Gles2Renderer::shutdown() {
     if (texture_) glDeleteTextures(1, &texture_);
     index_buffer_ = vertex_buffer_ = program_ = texture_ = 0;
     texture_key_valid_ = false;
+    destroy_render_targets();
+    has_last_target_ = false;
     position_ = color_ = texcoord_ = mvp_ = sampler_ = texture_enabled_ = -1;
     uv_transform_ = texture_function_ = texture_alpha_ = -1;
     alpha_test_enabled_ = alpha_test_function_ = alpha_test_reference_ = alpha_test_mask_ = -1;
@@ -217,11 +219,16 @@ bool Gles2Renderer::resize(std::uint32_t width, std::uint32_t height) {
     if (!width || !height) return false;
     width_ = width;
     height_ = height;
+    destroy_render_targets();
+    has_last_target_ = false;
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glViewport(0, 0, static_cast<GLsizei>(width_), static_cast<GLsizei>(height_));
     return glGetError() == GL_NO_ERROR;
 }
 
 void Gles2Renderer::begin_frame() {
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    has_last_target_ = false;
     glDisable(GL_SCISSOR_TEST);
     glViewport(0, 0, static_cast<GLsizei>(width_), static_cast<GLsizei>(height_));
     glDepthRangef(0.0f, 1.0f);
@@ -229,7 +236,125 @@ void Gles2Renderer::begin_frame() {
 }
 
 void Gles2Renderer::end_frame() {
+    present_render_target();
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glFlush();
+}
+
+void Gles2Renderer::destroy_render_targets() {
+    for (auto &[address, target] : render_targets_) {
+        (void)address;
+        if (target.framebuffer) glDeleteFramebuffers(1, &target.framebuffer);
+        if (target.depth_buffer) glDeleteRenderbuffers(1, &target.depth_buffer);
+        if (target.color_texture) glDeleteTextures(1, &target.color_texture);
+    }
+    render_targets_.clear();
+}
+
+bool Gles2Renderer::bind_render_target(const DrawCall &draw) {
+    const std::uint32_t address = draw.target.color_address;
+    if (address == 0u) {
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        has_last_target_ = false;
+        return glGetError() == GL_NO_ERROR;
+    }
+
+    auto [it, inserted] = render_targets_.try_emplace(address);
+    RenderTarget &target = it->second;
+    if (inserted) {
+        target.stride = draw.target.color_stride;
+        target.format = draw.target.color_format;
+        glGenFramebuffers(1, &target.framebuffer);
+        glGenTextures(1, &target.color_texture);
+        glGenRenderbuffers(1, &target.depth_buffer);
+        if (!target.framebuffer || !target.color_texture || !target.depth_buffer) {
+            if (target.framebuffer) glDeleteFramebuffers(1, &target.framebuffer);
+            if (target.color_texture) glDeleteTextures(1, &target.color_texture);
+            if (target.depth_buffer) glDeleteRenderbuffers(1, &target.depth_buffer);
+            render_targets_.erase(it);
+            return false;
+        }
+
+        glBindTexture(GL_TEXTURE_2D, target.color_texture);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, static_cast<GLsizei>(width_),
+            static_cast<GLsizei>(height_), 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+
+        glBindRenderbuffer(GL_RENDERBUFFER, target.depth_buffer);
+        glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT16,
+            static_cast<GLsizei>(width_), static_cast<GLsizei>(height_));
+
+        glBindFramebuffer(GL_FRAMEBUFFER, target.framebuffer);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D,
+            target.color_texture, 0);
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER,
+            target.depth_buffer);
+        if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE ||
+            glGetError() != GL_NO_ERROR) {
+            glBindFramebuffer(GL_FRAMEBUFFER, 0);
+            glDeleteFramebuffers(1, &target.framebuffer);
+            glDeleteRenderbuffers(1, &target.depth_buffer);
+            glDeleteTextures(1, &target.color_texture);
+            render_targets_.erase(it);
+            return false;
+        }
+    } else {
+        target.stride = draw.target.color_stride;
+        target.format = draw.target.color_format;
+        glBindFramebuffer(GL_FRAMEBUFFER, target.framebuffer);
+    }
+    last_target_address_ = address;
+    has_last_target_ = true;
+    return glGetError() == GL_NO_ERROR;
+}
+
+void Gles2Renderer::present_render_target() {
+    if (!has_last_target_) return;
+    const auto found = render_targets_.find(last_target_address_);
+    if (found == render_targets_.end() || !found->second.color_texture) return;
+
+    struct PresentVertex { GLfloat position[4]; GLubyte color[4]; GLfloat uv[2]; };
+    constexpr PresentVertex quad[] = {
+        {{-1.0f, -1.0f, 0.0f, 1.0f}, {255,255,255,255}, {0.0f, 1.0f}},
+        {{ 1.0f, -1.0f, 0.0f, 1.0f}, {255,255,255,255}, {1.0f, 1.0f}},
+        {{ 1.0f,  1.0f, 0.0f, 1.0f}, {255,255,255,255}, {1.0f, 0.0f}},
+        {{-1.0f, -1.0f, 0.0f, 1.0f}, {255,255,255,255}, {0.0f, 1.0f}},
+        {{ 1.0f,  1.0f, 0.0f, 1.0f}, {255,255,255,255}, {1.0f, 0.0f}},
+        {{-1.0f,  1.0f, 0.0f, 1.0f}, {255,255,255,255}, {0.0f, 0.0f}}
+    };
+    const GLfloat identity[16] = {1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glDisable(GL_SCISSOR_TEST);
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_BLEND);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    glViewport(0, 0, static_cast<GLsizei>(width_), static_cast<GLsizei>(height_));
+    glUseProgram(program_);
+    glUniformMatrix4fv(mvp_, 1, GL_FALSE, identity);
+    glUniform1i(sampler_, 0);
+    glUniform1i(texture_enabled_, 1);
+    glUniform4f(uv_transform_, 1.0f, 1.0f, 0.0f, 0.0f);
+    glUniform1i(texture_function_, 3);
+    glUniform1i(texture_alpha_, 1);
+    glUniform1i(alpha_test_enabled_, 0);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, found->second.color_texture);
+    glBindBuffer(GL_ARRAY_BUFFER, vertex_buffer_);
+    glBufferData(GL_ARRAY_BUFFER, sizeof(quad), quad, GL_STREAM_DRAW);
+    glEnableVertexAttribArray(static_cast<GLuint>(position_));
+    glEnableVertexAttribArray(static_cast<GLuint>(color_));
+    glEnableVertexAttribArray(static_cast<GLuint>(texcoord_));
+    glVertexAttribPointer(static_cast<GLuint>(position_), 4, GL_FLOAT, GL_FALSE, sizeof(PresentVertex),
+        reinterpret_cast<const void *>(offsetof(PresentVertex, position)));
+    glVertexAttribPointer(static_cast<GLuint>(color_), 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(PresentVertex),
+        reinterpret_cast<const void *>(offsetof(PresentVertex, color)));
+    glVertexAttribPointer(static_cast<GLuint>(texcoord_), 2, GL_FLOAT, GL_FALSE, sizeof(PresentVertex),
+        reinterpret_cast<const void *>(offsetof(PresentVertex, uv)));
+    glDrawArrays(GL_TRIANGLES, 0, 6);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
 }
 
 bool Gles2Renderer::submit(const DrawCall &draw) { return submit_impl(draw, false); }
@@ -237,6 +362,7 @@ bool Gles2Renderer::submit(const DrawCall &draw) { return submit_impl(draw, fals
 bool Gles2Renderer::submit_impl(const DrawCall &draw, bool textured) {
     if (!ready() || draw.vertices.empty() || draw.vertices.size() > 65535u || draw.raw_vertices)
         return false;
+    if (!bind_render_target(draw)) return false;
 
     const GLenum mode = primitive_mode(draw.primitive);
     if (!mode) return false;
