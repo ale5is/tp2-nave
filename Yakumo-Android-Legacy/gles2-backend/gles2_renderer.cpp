@@ -252,7 +252,7 @@ void Gles2Renderer::destroy_render_targets() {
     render_targets_.clear();
 }
 
-bool Gles2Renderer::bind_render_target(const DrawCall &draw) {
+bool Gles2Renderer::bind_render_target(const DrawCall &draw, const psprecomp::GuestMemory *memory) {
     const std::uint32_t address = draw.target.color_address;
     if (address == 0u) {
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
@@ -263,6 +263,7 @@ bool Gles2Renderer::bind_render_target(const DrawCall &draw) {
     auto [it, inserted] = render_targets_.try_emplace(address);
     RenderTarget &target = it->second;
     if (inserted) {
+        if (memory) snapshot_guest_words(target, address, *memory);
         target.stride = draw.target.color_stride;
         target.format = draw.target.color_format;
         glGenFramebuffers(1, &target.framebuffer);
@@ -318,20 +319,74 @@ bool Gles2Renderer::bind_render_target(const DrawCall &draw) {
     return glGetError() == GL_NO_ERROR;
 }
 
-GLuint Gles2Renderer::framebuffer_texture_for(const DrawCall &draw) {
-    const auto found = render_targets_.find(draw.texture.address);
-    if (found == render_targets_.end() || draw.texture.width == 0u ||
-        draw.texture.height == 0u || draw.texture.width > width_ ||
-        draw.texture.height > height_) return 0u;
+bool Gles2Renderer::snapshot_guest_words(
+    RenderTarget &target, std::uint32_t address, const psprecomp::GuestMemory &memory) {
+    const std::uint32_t bytes_per_pixel = target.format == 3u ? 4u : 2u;
+    const std::uint64_t byte_count = static_cast<std::uint64_t>(target.stride) * 272u * bytes_per_pixel;
+    if (target.stride < 480u || byte_count > 2u * 1024u * 1024u ||
+        !memory.contains(address, static_cast<std::size_t>(byte_count))) return false;
+    target.guest_words.clear();
+    target.guest_words.reserve(static_cast<std::size_t>((byte_count + 255u) / 256u));
+    for (std::uint32_t offset = 0u; offset + 4u <= byte_count; offset += 256u)
+        target.guest_words.push_back(memory.load32(address + offset));
+    target.guest_words_valid = !target.guest_words.empty();
+    return target.guest_words_valid;
+}
 
-    RenderTarget &target = found->second;
-    if (!target.framebuffer || !target.color_texture) return 0u;
-    if (!target.sample_texture) glGenTextures(1, &target.sample_texture);
-    if (!target.sample_texture) return 0u;
+GLuint Gles2Renderer::framebuffer_texture_for(
+    const DrawCall &draw, const psprecomp::GuestMemory &memory) {
+    const auto format = static_cast<std::uint32_t>(draw.texture.format);
+    if (draw.texture.swizzled || format > 3u || !draw.texture.width || !draw.texture.height)
+        return 0u;
 
-    glBindFramebuffer(GL_FRAMEBUFFER, target.framebuffer);
+    const std::uint32_t texture_address = psprecomp::GuestMemory::canonical(draw.texture.address);
+    RenderTarget *best = nullptr;
+    std::uint32_t best_base = 0u;
+    for (auto &[address, candidate] : render_targets_) {
+        if (!candidate.framebuffer || !candidate.color_texture || !candidate.guest_words_valid)
+            continue;
+        const std::uint32_t bytes_per_pixel = candidate.format == 3u ? 4u : 2u;
+        const std::uint32_t texture_bits = format == 3u ? 32u : 16u;
+        if (texture_bits != bytes_per_pixel * 8u || draw.texture.buffer_width != candidate.stride)
+            continue;
+        const std::uint32_t base = psprecomp::GuestMemory::canonical(address);
+        const std::uint64_t target_bytes =
+            static_cast<std::uint64_t>(candidate.stride) * 272u * bytes_per_pixel;
+        if (texture_address < base || static_cast<std::uint64_t>(texture_address - base) >= target_bytes)
+            continue;
+        const std::uint32_t offset = texture_address - base;
+        if (offset % bytes_per_pixel != 0u) continue;
+        if (!best || candidate.draw_serial > best->draw_serial) {
+            best = &candidate;
+            best_base = base;
+        }
+    }
+    if (!best) return 0u;
+
+    const std::uint32_t bytes_per_pixel = best->format == 3u ? 4u : 2u;
+    const std::uint32_t pixel = (texture_address - best_base) / bytes_per_pixel;
+    const std::uint32_t x = pixel % best->stride;
+    const std::uint32_t y = pixel / best->stride;
+    if (x >= 480u || y >= 272u || static_cast<std::uint32_t>(draw.texture.width) > best->stride - x ||
+        static_cast<std::uint32_t>(draw.texture.height) > 272u - y)
+        return 0u;
+
+    const std::uint64_t texture_end = static_cast<std::uint64_t>(texture_address) +
+        (static_cast<std::uint64_t>(draw.texture.height - 1u) * draw.texture.buffer_width +
+            draw.texture.width) * bytes_per_pixel;
+    for (std::size_t i = 0; i < best->guest_words.size(); ++i) {
+        const std::uint64_t word_address = static_cast<std::uint64_t>(best_base) + i * 256u;
+        if (word_address + 4u <= texture_address || word_address >= texture_end) continue;
+        if (word_address > 0xFFFFFFFFu || !memory.contains(static_cast<std::uint32_t>(word_address), 4u) ||
+            memory.load32(static_cast<std::uint32_t>(word_address)) != best->guest_words[i])
+            return 0u;
+    }
+
+    if (!best->sample_texture) glGenTextures(1, &best->sample_texture);
+    if (!best->sample_texture) return 0u;
+    glBindFramebuffer(GL_FRAMEBUFFER, best->framebuffer);
     glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, target.sample_texture);
+    glBindTexture(GL_TEXTURE_2D, best->sample_texture);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER,
         draw.texture.min_filter == 1u || draw.texture.min_filter == 3u ? GL_LINEAR : GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER,
@@ -341,14 +396,24 @@ GLuint Gles2Renderer::framebuffer_texture_for(const DrawCall &draw) {
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T,
         draw.texture.wrap_t == 1u ? GL_REPEAT : GL_CLAMP_TO_EDGE);
 
-    if (!target.sample_valid || target.sample_serial != target.draw_serial) {
+    if (!best->sample_valid || best->sample_serial != best->draw_serial) {
         glCopyTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 0, 0,
             static_cast<GLsizei>(width_), static_cast<GLsizei>(height_), 0);
         if (glGetError() != GL_NO_ERROR) return 0u;
-        target.sample_serial = target.draw_serial;
-        target.sample_valid = true;
+        best->sample_serial = best->draw_serial;
+        best->sample_valid = true;
     }
-    return target.sample_texture;
+
+    framebuffer_sample_uv_transform_[0] =
+        draw.texture.scale_u * static_cast<float>(draw.texture.width) / 480.0f;
+    framebuffer_sample_uv_transform_[1] =
+        draw.texture.scale_v * static_cast<float>(draw.texture.height) / 272.0f;
+    framebuffer_sample_uv_transform_[2] =
+        (draw.texture.offset_u * static_cast<float>(draw.texture.width) + static_cast<float>(x)) / 480.0f;
+    framebuffer_sample_uv_transform_[3] =
+        (draw.texture.offset_v * static_cast<float>(draw.texture.height) + static_cast<float>(y)) / 272.0f;
+    framebuffer_sample_uv_transform_valid_ = true;
+    return best->sample_texture;
 }
 
 void Gles2Renderer::present_render_target() {
@@ -494,7 +559,8 @@ bool Gles2Renderer::submit_impl(const DrawCall &draw, bool textured) {
 
     glUniform1i(sampler_, 0);
     glUniform1i(texture_enabled_, textured && !draw.clear_mode ? 1 : 0);
-    glUniform4f(uv_transform_, draw.texture.scale_u, draw.texture.scale_v, draw.texture.offset_u, draw.texture.offset_v);
+    glUniform4f(uv_transform_, framebuffer_sample_uv_transform_valid_ ? framebuffer_sample_uv_transform_[0] : draw.texture.scale_u, framebuffer_sample_uv_transform_valid_ ? framebuffer_sample_uv_transform_[1] : draw.texture.scale_v, framebuffer_sample_uv_transform_valid_ ? framebuffer_sample_uv_transform_[2] : draw.texture.offset_u, framebuffer_sample_uv_transform_valid_ ? framebuffer_sample_uv_transform_[3] : draw.texture.offset_v);
+    framebuffer_sample_uv_transform_valid_ = false;
     glUniform1i(texture_function_, static_cast<GLint>(draw.texture.function));
     glUniform1i(texture_alpha_, draw.texture.alpha_from_texture ? 1 : 0);
     glUniform1i(alpha_test_enabled_, draw.alpha_test.enabled && !draw.clear_mode ? 1 : 0);
@@ -598,8 +664,9 @@ bool Gles2Renderer::submit_impl(const DrawCall &draw, bool textured) {
 bool Gles2Renderer::submit(const DrawCall &draw, const psprecomp::GuestMemory &memory) {
     if (!draw.texture.enabled || draw.clear_mode) return submit_impl(draw, false);
     if (!ready() || !draw.texture.width || !draw.texture.height) return false;
-    if (!bind_render_target(draw)) return false;
-    framebuffer_sample_texture_ = framebuffer_texture_for(draw);
+    if (!bind_render_target(draw, &memory)) return false;
+    framebuffer_sample_uv_transform_valid_ = false;
+    framebuffer_sample_texture_ = framebuffer_texture_for(draw, memory);
     if (framebuffer_sample_texture_) return submit_impl(draw, true);
     std::uint32_t bits = 0u;
     switch (draw.texture.format) {
