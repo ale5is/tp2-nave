@@ -222,7 +222,9 @@ bool Gles2Renderer::resize(std::uint32_t width, std::uint32_t height) {
 }
 
 void Gles2Renderer::begin_frame() {
+    glDisable(GL_SCISSOR_TEST);
     glViewport(0, 0, static_cast<GLsizei>(width_), static_cast<GLsizei>(height_));
+    glDepthRangef(0.0f, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 }
 
@@ -346,12 +348,51 @@ bool Gles2Renderer::submit_impl(const DrawCall &draw, bool textured) {
         glBlendFunc(blend_factor(draw.blend.source_factor, true),
             blend_factor(draw.blend.destination_factor, false));
     } else { glDisable(GL_BLEND); }
-    if (draw.culling_enabled && !draw.through && draw.primitive != PrimitiveType::Sprites) {
-        glEnable(GL_CULL_FACE);
-        glFrontFace(draw.cull_clockwise ? GL_CW : GL_CCW);
+    if (draw.through) {
+        glViewport(0, 0, static_cast<GLsizei>(width_), static_cast<GLsizei>(height_));
+        glDepthRangef(0.0f, 1.0f);
+    } else if (draw.viewport.x_scale != 0.0f && draw.viewport.y_scale != 0.0f) {
+        const float scale_x = static_cast<float>(width_) / 480.0f;
+        const float scale_y = static_cast<float>(height_) / 272.0f;
+        const float viewport_x = (draw.viewport.x_offset - draw.viewport.offset_x -
+            draw.viewport.x_scale) * scale_x;
+        const float viewport_y = (draw.viewport.y_offset - draw.viewport.offset_y +
+            draw.viewport.y_scale) * scale_y;
+        const float viewport_width = 2.0f * draw.viewport.x_scale * scale_x;
+        const float viewport_height = -2.0f * draw.viewport.y_scale * scale_y;
+        if (viewport_width > 0.0f && viewport_height > 0.0f) {
+            glViewport(static_cast<GLint>(viewport_x), static_cast<GLint>(viewport_y),
+                static_cast<GLsizei>(viewport_width), static_cast<GLsizei>(viewport_height));
+        } else {
+            glViewport(0, 0, static_cast<GLsizei>(width_), static_cast<GLsizei>(height_));
+        }
+        if (draw.viewport.z_scale != 0.0f) {
+            const float near_depth = std::clamp(
+                (draw.viewport.z_offset - draw.viewport.z_scale) / 65535.0f, 0.0f, 1.0f);
+            const float far_depth = std::clamp(
+                (draw.viewport.z_offset + draw.viewport.z_scale) / 65535.0f, 0.0f, 1.0f);
+            glDepthRangef(near_depth, far_depth);
+        } else {
+            glDepthRangef(0.0f, 1.0f);
+        }
     } else {
-        glDisable(GL_CULL_FACE);
+        glViewport(0, 0, static_cast<GLsizei>(width_), static_cast<GLsizei>(height_));
+        glDepthRangef(0.0f, 1.0f);
     }
+
+    const std::uint32_t sx1 = std::min(draw.viewport.scissor_x1, 479u);
+    const std::uint32_t sy1 = std::min(draw.viewport.scissor_y1, 271u);
+    const std::uint32_t sx2 = std::min(std::max(draw.viewport.scissor_x2, sx1), 479u);
+    const std::uint32_t sy2 = std::min(std::max(draw.viewport.scissor_y2, sy1), 271u);
+    const GLint scissor_x = static_cast<GLint>(static_cast<float>(sx1) * width_ / 480.0f);
+    const GLint scissor_y = static_cast<GLint>(static_cast<float>(271u - sy2) * height_ / 272.0f);
+    const GLsizei scissor_width = static_cast<GLsizei>(
+        static_cast<float>(sx2 - sx1 + 1u) * width_ / 480.0f);
+    const GLsizei scissor_height = static_cast<GLsizei>(
+        static_cast<float>(sy2 - sy1 + 1u) * height_ / 272.0f);
+    glEnable(GL_SCISSOR_TEST);
+    glScissor(scissor_x, scissor_y, std::max<GLsizei>(1, scissor_width),
+        std::max<GLsizei>(1, scissor_height));
 
     if (draw.primitive == PrimitiveType::Sprites || draw.indices.empty()) {
         glDrawArrays(mode, 0, static_cast<GLsizei>(vertices.size()));
