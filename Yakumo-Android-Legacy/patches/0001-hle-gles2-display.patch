@@ -39,13 +39,9 @@
 +        bridge.attach(media().ge, rt.memory());
 +    } else
 +#endif
-+#if !defined(MHP3RD_HAS_GLES2_RENDERER)
-     media().ge.set_transfer_sink([&rt](const gpu::BlockTransfer &transfer) { block_transfer(rt, transfer); });
-+#else
 +    {
 +        media().ge.set_transfer_sink([&rt](const gpu::BlockTransfer &transfer) { block_transfer(rt, transfer); });
 +    }
-+#endif
  
      bool finished = false;
      try {
