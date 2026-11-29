@@ -40,6 +40,8 @@ public:
 
     bool initialize(std::uint32_t width, std::uint32_t height, std::string &error);
     void attach(GeState &ge, psprecomp::GuestMemory &memory);
+    bool execute_display_list(GeState &ge, psprecomp::GuestMemory &memory,
+        std::uint32_t pc, std::uint32_t stall, std::uint32_t &next_pc, bool &finished);
     [[nodiscard]] ScopedAttachment scoped_attach(GeState &ge, psprecomp::GuestMemory &memory) {
         attach(ge, memory);
         return ScopedAttachment(*this);
