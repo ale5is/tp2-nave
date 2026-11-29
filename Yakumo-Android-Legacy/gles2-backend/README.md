@@ -20,10 +20,11 @@ This directory contains a separate GLES2 backend against Yakumo's existing
   transfers over 16 MiB, and expose failures through `last_transfer_error()`.
   Detach the bridge before either referenced object is destroyed.
 - PSP through-mode coordinate conversion for a 480x272 target, frame clear/flush and resize.
+- `select_display_framebuffer(address, stride, format)` selects the exact PSP display target for presentation, resolves canonical guest-address aliases and rejects stride/format mismatches; `clear_display_framebuffer()` restores the bootstrap last-drawn-target fallback. The pinned Yakumo draw-sink interface does not itself expose `sceDisplaySetFrameBuf`, so the HLE/platform layer still needs to call this API.
 - Per-address GLES2 offscreen color/depth targets. Exact-base framebuffer texture aliases are copied with `glCopyTexImage2D` into a separate sampling texture, never sampled from the currently attached color texture; the copy is refreshed after subsequent draws via a target draw serial.
 - Pending framebuffer-alias texture selection is consumed at the start of each draw submission, so an early validation failure cannot leak a previous draw's transient texture into a later submission.
 - The framebuffer sampling copy has an explicit validity bit: a newly allocated copy is populated even when its target draw serial is still zero, avoiding a first-use sample from undefined texture storage.
-- Framebuffer texture alias lookup now accepts interior guest addresses only for direct, unswizzled 16/32-bit views with matching pixel size and row stride, validates the pixel-aligned subregion against the 480x272 target, and offsets the UV transform to that subregion. A sparse guest-memory snapshot (one word per 256 bytes, captured before the first target draw) rejects the GPU copy if the guest has since modified any sampled region. This is conservative: targets first created without a GuestMemory-backed submit do not gain alias eligibility.
+- Framebuffer texture alias lookup now accepts interior guest addresses only for direct, unswizzled 16/32-bit views with matching pixel size and row stride, validates the pixel-aligned subregion against the 480x272 target, and offsets the UV transform to that subregion. A guest-memory snapshot (one word per 64 bytes, captured before the first target draw) rejects the GPU copy if the guest has since modified any sampled region. This remains sampled detection, not a write-generation guarantee; writes between sample points can be missed. Targets first created without a GuestMemory-backed submit do not gain alias eligibility.
 
 ## Remaining work
 
@@ -36,9 +37,7 @@ to avoid reading from an image while it is attached for drawing. This backend
 currently decodes such textures from guest memory instead, which is stale when
 the game has only rendered them on the GPU.
 
-The framebuffer path now has an initial GE-transfer write-back path, but still
-needs a proper PSP display-buffer selection and a complete presentation
-lifecycle. Other outstanding work includes fog, lighting, exact separate
+The framebuffer path now has an initial GE-transfer write-back path and an explicit display-buffer selection API. The remaining integration step is wiring the PSP sceDisplaySetFrameBuf HLE call into that API and validating the complete presentation lifecycle. Other outstanding work includes fog, lighting, exact separate
 fixed-colour blend behavior, movie upload, UI/ImGui, SDL event/input lifecycle
 and full raw-vertex GPU decode. DXT texture formats are rejected rather than
 misread.
