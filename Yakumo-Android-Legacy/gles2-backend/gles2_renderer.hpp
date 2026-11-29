@@ -24,6 +24,8 @@ public:
     bool resize(std::uint32_t width, std::uint32_t height);
     bool submit(const DrawCall &draw);
     bool submit(const DrawCall &draw, const psprecomp::GuestMemory &memory);
+    [[nodiscard]] bool has_framebuffer_for_address(std::uint32_t address) const noexcept;
+    bool read_back_framebuffer(std::uint32_t address, psprecomp::GuestMemory &memory);
     void begin_frame();
     void end_frame();
 
