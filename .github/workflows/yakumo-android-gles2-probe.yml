@@ -27,6 +27,17 @@ jobs:
           glslangValidator -S vert Yakumo-Android-Legacy/gles2-shaders/ge.vert
           glslangValidator -S frag Yakumo-Android-Legacy/gles2-shaders/ge.frag
 
+      - name: Test PSP texture decoder on host
+        run: |
+          g++ -std=c++20 -Wall -Wextra -Wconversion \
+            -I Yakumo-Android-Legacy/gles2-backend \
+            -I Yakumo-Android-Legacy/upstream/profiles/mhp3rd/host/gpu \
+            -I Yakumo-Android-Legacy/upstream/include \
+            Yakumo-Android-Legacy/gles2-backend/gles2_texture_decode.cpp \
+            Yakumo-Android-Legacy/gles2-backend/gles2_texture_decode_tests.cpp \
+            -o /tmp/yakumo-gles2-texture-tests
+          /tmp/yakumo-gles2-texture-tests
+
       - name: Set up Java 17 for Android SDK tools
         uses: actions/setup-java@v4
         with:
