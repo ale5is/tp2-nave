@@ -44,10 +44,21 @@ guest supplied a VRAM offset (high byte zero), matching upstream
 In `run_ge_list`, the Vulkan path currently installs a draw sink capturing
 `VulkanRenderer` and `GuestMemory`. For the GLES2 path, attach the bridge to
 the existing `GeState` and the current `Runtime::memory()` before
-`ge.execute()`, then detach after execution, including exception paths.
-`Gles2RenderBridge::attach()` installs both the decoded draw sink and the
-GE block-transfer sink. Do not leave its callbacks attached across destruction
-of either `GeState` or `GuestMemory`.
+`ge.execute()`, then detach after execution, including exception paths. The backend now exposes
+`scoped_attach(ge, memory)`: keep its returned guard in the same lexical scope
+as `ge.execute()`. Its destructor detaches both callbacks during normal return
+and stack unwinding.
+
+```cpp
+{
+    auto attachment = media().gles2_bridge->scoped_attach(media().ge, rt.memory());
+    bool finished = false;
+    list.pc = media().ge.execute(rt.memory(), list.pc, list.stall, finished);
+}
+```
+
+The guard must not outlive either `GeState` or `GuestMemory`. The bridge
+installs both the decoded draw sink and the GE block-transfer sink.
 
 Photo-mode replay (`replay_frame`) also installs a Vulkan draw sink in this
 revision; it needs a separate GLES2 replay path before photo mode can be
