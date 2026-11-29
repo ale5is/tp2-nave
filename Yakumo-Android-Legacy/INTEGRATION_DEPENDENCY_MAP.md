@@ -162,3 +162,26 @@ dentro del runtime Yakumo, ni sustitución completa de Vulkan/SDL/UI/audio/video
 La siguiente aceptación es ejecutar la sonda en el MT5861 y recoger
 `YakumoGLES2Probe` logcat; después, integrar el ciclo EGL y HLE antes de
 generar un APK del juego. No se debe presentar la sonda como un port jugable.
+
+## 11. Main-RAM framebuffer presentation backend
+
+The GLES2 backend now has a tested CPU conversion path for PSP display
+framebuffers in main RAM. The decoder accepts PSP formats 5650, 5551, 4444
+and 8888, uses the guest stride rather than visible width, checks the full
+source extent and produces RGBA bytes for GLES2 upload. The renderer reuses
+its source/pixel staging vectors and a persistent texture, allocating texture
+storage once and updating it with `glTexSubImage2D` on subsequent frames.
+`end_frame(const GuestMemory*)` returns presentation success and records
+specific failures. A missing EDRAM FBO is never treated as a CPU framebuffer,
+so stale guest RAM cannot silently replace a GPU-rendered EDRAM target.
+
+Host tests cover all four formats, alpha semantics, padded stride, invalid
+stride and truncated buffers. CI run #46285997699 passed shader validation
+and host decoder tests; ARMv7/API22 compilation and APK packaging were still
+running at the last check.
+
+This closes the backend-side pixel conversion/upload gap only. Upstream
+`hle_media.cpp` still calls Vulkan `upload_frame()` and `present()`; the
+GLES2 bridge is not yet owned by `MediaState` or invoked at
+`sceDisplaySetFrameBuf`. It is therefore not yet an end-to-end movie/display
+path in the game.
