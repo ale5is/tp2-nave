@@ -45,6 +45,8 @@ public:
         return ScopedAttachment(*this);
     }
     [[nodiscard]] const std::string &last_transfer_error() const noexcept { return transfer_error_; }
+    [[nodiscard]] const std::string &last_render_error() const noexcept { return render_error_; }
+    [[nodiscard]] bool healthy() const noexcept { return transfer_error_.empty() && render_error_.empty(); }
     void detach();
     void shutdown();
     void begin_frame();
@@ -67,6 +69,7 @@ private:
     GeState *ge_{};
     psprecomp::GuestMemory *memory_{};
     std::string transfer_error_;
+    std::string render_error_;
 };
 
 } // namespace mhp3rd::gpu
