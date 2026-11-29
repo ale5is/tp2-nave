@@ -50,6 +50,44 @@ int main() {
     t.format = TextureFormat::Dxt1;
     expect(!decode_gles2_texture(t, short_data.data(), short_data.size(), nullptr, 0, out), "DXT not misread as linear");
 
+    t.width = 4;
+    t.height = 4;
+    t.buffer_width = 4;
+    t.swizzled = false;
+    const std::array<std::uint8_t, 8> dxt1_red{
+        0x00, 0x00, 0x00, 0x00, 0x1f, 0x00, 0xe0, 0x07};
+    t.format = TextureFormat::Dxt1;
+    expect(decode_gles2_texture(t, dxt1_red.data(), dxt1_red.size(), nullptr, 0, out), "PSP DXT1 block decode");
+    expect(out.size() == 16u && out.front() == 0xff0000ffu && out.back() == 0xff0000ffu,
+        "PSP DXT1 index-first block and RGB565 endpoint order");
+
+    const std::array<std::uint8_t, 8> dxt1_transparent{
+        0xff, 0xff, 0xff, 0xff, 0x1f, 0x00, 0xff, 0xff};
+    expect(decode_gles2_texture(t, dxt1_transparent.data(), dxt1_transparent.size(), nullptr, 0, out),
+        "PSP DXT1 three-colour block decode");
+    expect(out.front() == 0x00ffffffu, "PSP DXT1 transparent selector");
+
+    const std::array<std::uint8_t, 16> dxt3_opaque{
+        0x00, 0x00, 0x00, 0x00, 0x1f, 0x00, 0xe0, 0x07,
+        0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
+    t.format = TextureFormat::Dxt3;
+    expect(decode_gles2_texture(t, dxt3_opaque.data(), dxt3_opaque.size(), nullptr, 0, out),
+        "PSP DXT3 block decode");
+    expect(out.front() == 0xffff00ffu, "PSP DXT3 alpha nibble expansion");
+
+    const std::array<std::uint8_t, 16> dxt5_opaque{
+        0x00, 0x00, 0x00, 0x00, 0x1f, 0x00, 0xe0, 0x07,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xff, 0x00};
+    t.format = TextureFormat::Dxt5;
+    expect(decode_gles2_texture(t, dxt5_opaque.data(), dxt5_opaque.size(), nullptr, 0, out),
+        "PSP DXT5 block decode");
+    expect(out.front() == 0xffff00ffu, "PSP DXT5 alpha endpoint and index order");
+
+    t.swizzled = true;
+    expect(!decode_gles2_texture(t, dxt5_opaque.data(), dxt5_opaque.size(), nullptr, 0, out),
+        "swizzled DXT rejected instead of guessed");
+    t.swizzled = false;
+
     std::cout << (failures == 0 ? "PASS" : "FAIL") << ": GLES2 texture decoder (" << failures << " failures)\n";
     return failures == 0 ? 0 : 1;
 }
