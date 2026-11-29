@@ -128,9 +128,14 @@ static void runGlesCapabilityTests() {
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glBindTexture(GL_TEXTURE_2D, texture);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 3, 5, 0, GL_RGBA, GL_UNSIGNED_BYTE, npotPixels);
-    const GLenum npotError = glGetError();
-    const bool npotOk = npotError == GL_NO_ERROR;
-    LOGI("TEST npot_clamp_texture=%s error=0x%x", npotOk ? "PASS" : "FAIL", npotError);
+    const GLenum npotUploadError = glGetError();
+    glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+    const GLenum npotStatus = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+    const GLenum npotCheckError = glGetError();
+    const bool npotOk = npotUploadError == GL_NO_ERROR &&
+        npotCheckError == GL_NO_ERROR && npotStatus == GL_FRAMEBUFFER_COMPLETE;
+    LOGI("TEST npot_clamp_texture=%s fbo_status=0x%x upload_error=0x%x check_error=0x%x",
+         npotOk ? "PASS" : "FAIL", npotStatus, npotUploadError, npotCheckError);
 
     glDeleteRenderbuffers(1, &depth);
     glDeleteFramebuffers(1, &framebuffer);
