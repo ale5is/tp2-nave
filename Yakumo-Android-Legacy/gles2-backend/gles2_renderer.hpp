@@ -7,6 +7,7 @@
 #include <GLES2/gl2.h>
 #include <cstdint>
 #include <string>
+#include <map>
 
 namespace mhp3rd::gpu {
 
@@ -31,6 +32,16 @@ public:
 private:
     bool create_program(std::string &error);
     bool submit_impl(const DrawCall &draw, bool textured);
+    struct RenderTarget {
+        GLuint framebuffer{};
+        GLuint color_texture{};
+        GLuint depth_buffer{};
+        std::uint32_t stride{512};
+        std::uint32_t format{3};
+    };
+    bool bind_render_target(const mhp3rd::gpu::DrawCall &draw);
+    void destroy_render_targets();
+    void present_render_target();
     void set_error(const char *operation);
 
     GLuint program_{};
@@ -54,6 +65,9 @@ private:
     bool texture_key_valid_{};
     std::uint32_t width_{480};
     std::uint32_t height_{272};
+    std::map<std::uint32_t, RenderTarget> render_targets_;
+    std::uint32_t last_target_address_{};
+    bool has_last_target_{};
     std::string last_error_;
 };
 
