@@ -92,8 +92,13 @@ void Gles2RenderBridge::attach(GeState &ge, psprecomp::GuestMemory &memory) {
     ge_ = &ge;
     memory_ = &memory;
     transfer_error_.clear();
+    render_error_.clear();
     ge_->set_draw_sink([this, &memory](const DrawCall &draw) {
-        (void)renderer_.submit(draw, memory);
+        if (!renderer_.submit(draw, memory) && render_error_.empty()) {
+            render_error_ = renderer_.last_error().empty()
+                ? "GLES2 rejected a GE draw call"
+                : renderer_.last_error();
+        }
     });
     ge_->set_transfer_sink([this, &memory](const BlockTransfer &transfer) {
         try {
