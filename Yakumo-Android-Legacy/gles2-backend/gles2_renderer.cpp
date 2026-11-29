@@ -47,13 +47,13 @@ constexpr char kFragmentShader[] =
     "void main(){ vec4 c=v_color; if(u_texture_enabled!=0){ vec4 t=texture2D(u_texture,v_texcoord); if(u_texture_alpha==0)t.a=1.0; if(u_texture_function==0)c*=t; else if(u_texture_function==1)c=vec4(mix(c.rgb,t.rgb,t.a),c.a); else if(u_texture_function==2)c=vec4(mix(c.rgb,t.rgb,t.rgb),c.a*t.a); else if(u_texture_function==4)c=vec4(min(c.rgb+t.rgb,vec3(1.0)),c.a*t.a); else c=t; } if(u_alpha_test_enabled!=0){ float a=masked_alpha(c.a,u_alpha_test_mask); float r=masked_alpha(float(u_alpha_test_reference)/255.0,u_alpha_test_mask); bool pass=true; if(u_alpha_test_function==1)pass=false; else if(u_alpha_test_function==2)pass=(a==r); else if(u_alpha_test_function==3)pass=(a!=r); else if(u_alpha_test_function==4)pass=(a<r); else if(u_alpha_test_function==5)pass=(a<=r); else if(u_alpha_test_function==6)pass=(a>r); else if(u_alpha_test_function==7)pass=(a>=r); if(!pass)discard; } gl_FragColor=c; }\n";
 
 bool has_extension(const char *extensions, const char *wanted) {
-    if (extensions == nullptr || wanted == nullptr || *wanted == '\\0') return false;
+    if (extensions == nullptr || wanted == nullptr || *wanted == '\0') return false;
     const std::size_t wanted_length = std::char_traits<char>::length(wanted);
     const char *cursor = extensions;
     while ((cursor = std::strstr(cursor, wanted)) != nullptr) {
         const bool left_boundary = cursor == extensions || cursor[-1] == ' ';
         const char after = cursor[wanted_length];
-        const bool right_boundary = after == '\\0' || after == ' ';
+        const bool right_boundary = after == '\0' || after == ' ';
         if (left_boundary && right_boundary) return true;
         cursor += wanted_length;
     }
