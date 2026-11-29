@@ -693,6 +693,16 @@ void Gles2Renderer::present_render_target(const psprecomp::GuestMemory *memory) 
                 found->second.format == display_target_format_))) {
         present_texture = found->second.color_texture;
     } else if (memory != nullptr && has_display_target_) {
+        constexpr std::uint32_t kEdramBase = 0x04000000u;
+        constexpr std::uint32_t kEdramSize = 0x00200000u;
+        const std::uint32_t selected_address =
+            psprecomp::GuestMemory::canonical(display_target_address_);
+        if (selected_address >= kEdramBase &&
+            static_cast<std::uint64_t>(selected_address) <
+                static_cast<std::uint64_t>(kEdramBase) + kEdramSize) {
+            set_error("Selected PSP EDRAM display target has no GLES2 render target; refusing stale guest-memory presentation");
+            return;
+        }
         constexpr std::uint32_t kDisplayWidth = 480u;
         constexpr std::uint32_t kDisplayHeight = 272u;
         if (display_target_stride_ < kDisplayWidth || display_target_stride_ > 4096u ||
