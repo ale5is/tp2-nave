@@ -8,7 +8,7 @@ This directory contains a separate GLES2 backend against Yakumo's existing
 - GLES2 shader compile/link with driver logs on failure.
 - Streaming vertex and index buffers; raw GPU-decode draws are rejected explicitly.
 - PSP sprite pairs expanded to two triangles with GE flat-attribute semantics.
-- PSP-native DXT1/3/5 block decoding, including index-first color blocks, DXT1 transparent mode, DXT3 explicit alpha and DXT5 interpolated alpha. DXT5's PSP alpha byte ordering follows the independent psprecomp reference implementation and still needs comparison with an MHP3rd-captured texture. Swizzled DXT remains rejected until its layout is established.
+- PSP-native DXT1/3/5 block decoding, including index-first color blocks, DXT1 transparent mode, DXT3 explicit alpha and DXT5 interpolated alpha. DXT5's PSP alpha byte ordering follows the independent psprecomp reference implementation and still needs comparison with an MHP3rd-captured texture. DXT follows the PSP's independent 4x4 block-row layout; the GE swizzle flag does not reorder its blocks.
 - CPU texture decoding for RGBA5650/5551/4444/8888 and CLUT4/8/16/32.
 - PSP-native DXT1/3/5 block decoding, including index-first color blocks, DXT1 transparent mode, DXT3 explicit alpha and DXT5 interpolated alpha. Swizzled DXT remains rejected until its layout is established.
 - Block-aligned PSP swizzle deswizzling and bounds-checked guest-memory snapshots.
@@ -45,7 +45,7 @@ to avoid reading from an image while it is attached for drawing. This backend
 currently decodes such textures from guest memory instead, which is stale when
 the game has only rendered them on the GPU.
 
-The framebuffer path now has an initial GE-transfer write-back path and an explicit display-buffer selection API. The remaining integration step is wiring the PSP sceDisplaySetFrameBuf HLE call into that API and validating the complete presentation lifecycle. Other outstanding work includes exact separate fixed-colour blend behavior, movie upload, UI/ImGui, SDL event/input lifecycle, full raw-vertex GPU decode/skinning and DXT swizzled-texture handling. Lighting and fog now have initial GLES2 shader implementations, but still need image-by-image comparison against Vulkan on representative scenes and profiling on the Mali-450. Swizzled DXT textures are rejected rather than misread.
+The framebuffer path now has an initial GE-transfer write-back path and an explicit display-buffer selection API. The remaining integration step is wiring the PSP sceDisplaySetFrameBuf HLE call into that API and validating the complete presentation lifecycle. Other outstanding work includes exact separate fixed-colour blend behavior, movie upload, UI/ImGui, SDL event/input lifecycle, full raw-vertex GPU decode/skinning. Lighting and fog now have initial GLES2 shader implementations, but still need image-by-image comparison against Vulkan on representative scenes and profiling on the Mali-450. 
 
 The caller must create and make a GLES2 EGL context current before
 `initialize()`, and call `shutdown()` while that context is current. The
