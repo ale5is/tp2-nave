@@ -7,6 +7,7 @@
 #include <GLES2/gl2.h>
 #include <cstdint>
 #include <string>
+#include <vector>
 #include <map>
 
 namespace mhp3rd::gpu {
