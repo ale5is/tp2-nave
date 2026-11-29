@@ -98,8 +98,8 @@ int main() {
     expect(out.front() == 0xff0000ffu, "PSP DXT5 alpha endpoint and index order");
 
     t.swizzled = true;
-    expect(!decode_gles2_texture(t, dxt5_opaque.data(), dxt5_opaque.size(), nullptr, 0, out),
-        "swizzled DXT rejected instead of guessed");
+    expect(decode_gles2_texture(t, dxt5_opaque.data(), dxt5_opaque.size(), nullptr, 0, out),
+        "PSP DXT block layout is independent of GE swizzle flag");
     t.swizzled = false;
 
     std::cout << (failures == 0 ? "PASS" : "FAIL") << ": GLES2 texture decoder (" << failures << " failures)\n";
