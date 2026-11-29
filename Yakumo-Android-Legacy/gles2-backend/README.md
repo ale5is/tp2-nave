@@ -20,6 +20,7 @@ This directory contains a separate GLES2 backend against Yakumo's existing
   transfers over 16 MiB, and expose failures through `last_transfer_error()`.
   Detach the bridge before either referenced object is destroyed.
 - PSP through-mode coordinate conversion for a 480x272 target, frame clear/flush and resize.
+- Per-address GLES2 offscreen color/depth targets. Exact-base framebuffer texture aliases are copied with `glCopyTexImage2D` into a separate sampling texture, never sampled from the currently attached color texture; the copy is refreshed after subsequent draws via a target draw serial.
 
 ## Remaining work
 
