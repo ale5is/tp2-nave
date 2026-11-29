@@ -38,7 +38,7 @@ Yakumo está bajo licencia MIT. Este port debe conservar los avisos de copyright
 
 ## Estado técnico actual
 
-- Backend GLES2 standalone en `gles2-backend/`, con decodificación de texturas PSP, estado GE parcial, FBOs, readback y transferencias GE.
+- Backend GLES2 standalone en `gles2-backend/`, con decodificación de texturas PSP, estado GE parcial, FBOs, readback y transferencias GE; ahora incluye primeras implementaciones de iluminación GE de cuatro luces y niebla, con validación de los shaders embebidos añadida a CI.
 - CI cross-compila el backend para `armeabi-v7a` / Android API 22.
 - El APK de diagnóstico comprueba la creación del contexto GLES; no es el juego.
 - La API `Gles2RenderBridge::set_psp_display_framebuffer()` acepta los tres argumentos de `sceDisplaySetFrameBuf` y normaliza offsets VRAM PSP (`0x04xxxxxx`).
