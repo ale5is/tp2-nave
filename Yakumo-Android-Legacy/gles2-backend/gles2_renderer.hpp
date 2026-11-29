@@ -94,6 +94,9 @@ private:
     GLuint index_buffer_{};
     GLuint texture_{};
     GLuint display_texture_{};
+    bool display_texture_allocated_{};
+    std::vector<std::uint8_t> display_source_;
+    std::vector<std::uint32_t> display_pixels_;
     GLuint framebuffer_sample_texture_{};
     GLfloat framebuffer_sample_uv_transform_[4]{};
     bool framebuffer_sample_uv_transform_valid_{};
