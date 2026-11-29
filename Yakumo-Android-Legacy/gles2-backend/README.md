@@ -12,6 +12,7 @@ This directory contains a separate GLES2 backend against Yakumo's existing
 - Block-aligned PSP swizzle deswizzling and bounds-checked guest-memory snapshots.
 - GLES2 texture upload with a last-texture upload cache, UV scale/offset and texture functions (modulate, decal, blend, replace, add).
 - Alpha test with PSP comparison functions and reference mask.
+- Per-vertex fog path in the GLES2 shader: transforms object-space positions by `view * world`, interpolates absolute view-space Z, and applies the PSP fog end/scale and packed fog color after texture and alpha testing. The window presentation pass explicitly disables fog so stale GE uniforms cannot tint the displayed image.
 - PSP viewport/scissor mapping, depth range, depth compare/write, culling and blend factors/equations. Optional MIN/MAX equations are now gated by an exact `GL_EXT_blend_minmax` extension-token check; unsupported devices fail the affected draw explicitly instead of issuing an invalid GL enum.
 - GE clear-mode draws with independent RGB/alpha write masks, blend/texture bypass and optional depth-buffer writes. Yakumo defines clear flag bits 8..10 as color, alpha/stencil and depth; the draw-call representation normalizes them to bits 0..2.
 - `Gles2RenderBridge` installs draw and GE block-transfer sinks. Block transfers
@@ -41,10 +42,7 @@ to avoid reading from an image while it is attached for drawing. This backend
 currently decodes such textures from guest memory instead, which is stale when
 the game has only rendered them on the GPU.
 
-The framebuffer path now has an initial GE-transfer write-back path and an explicit display-buffer selection API. The remaining integration step is wiring the PSP sceDisplaySetFrameBuf HLE call into that API and validating the complete presentation lifecycle. Other outstanding work includes fog, lighting, exact separate
-fixed-colour blend behavior, movie upload, UI/ImGui, SDL event/input lifecycle
-and full raw-vertex GPU decode. DXT texture formats are rejected rather than
-misread.
+The framebuffer path now has an initial GE-transfer write-back path and an explicit display-buffer selection API. The remaining integration step is wiring the PSP sceDisplaySetFrameBuf HLE call into that API and validating the complete presentation lifecycle. Other outstanding work includes fixed-function GE lighting (four lights, material terms and specular), exact separate fixed-colour blend behavior, movie upload, UI/ImGui, SDL event/input lifecycle and full raw-vertex GPU decode/skinning. Fog is now implemented as a first GLES2 approximation; it still needs image-by-image comparison against Vulkan on representative in-game scenes. DXT texture formats are rejected rather than misread.
 
 The caller must create and make a GLES2 EGL context current before
 `initialize()`, and call `shutdown()` while that context is current. The
