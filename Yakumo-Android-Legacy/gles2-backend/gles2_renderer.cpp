@@ -467,6 +467,11 @@ bool Gles2Renderer::submit(const DrawCall &draw) { return submit_impl(draw, fals
 bool Gles2Renderer::submit_impl(const DrawCall &draw, bool textured) {
     const GLuint pending_framebuffer_texture = framebuffer_sample_texture_;
     framebuffer_sample_texture_ = 0u;
+    const bool pending_framebuffer_uv = framebuffer_sample_uv_transform_valid_;
+    GLfloat pending_framebuffer_uv_transform[4]{};
+    std::copy(framebuffer_sample_uv_transform_, framebuffer_sample_uv_transform_ + 4,
+        pending_framebuffer_uv_transform);
+    framebuffer_sample_uv_transform_valid_ = false;
     if (!ready() || draw.vertices.empty() || draw.vertices.size() > 65535u || draw.raw_vertices)
         return false;
     if (!bind_render_target(draw)) return false;
@@ -559,8 +564,7 @@ bool Gles2Renderer::submit_impl(const DrawCall &draw, bool textured) {
 
     glUniform1i(sampler_, 0);
     glUniform1i(texture_enabled_, textured && !draw.clear_mode ? 1 : 0);
-    glUniform4f(uv_transform_, framebuffer_sample_uv_transform_valid_ ? framebuffer_sample_uv_transform_[0] : draw.texture.scale_u, framebuffer_sample_uv_transform_valid_ ? framebuffer_sample_uv_transform_[1] : draw.texture.scale_v, framebuffer_sample_uv_transform_valid_ ? framebuffer_sample_uv_transform_[2] : draw.texture.offset_u, framebuffer_sample_uv_transform_valid_ ? framebuffer_sample_uv_transform_[3] : draw.texture.offset_v);
-    framebuffer_sample_uv_transform_valid_ = false;
+    glUniform4f(uv_transform_, pending_framebuffer_uv ? pending_framebuffer_uv_transform[0] : draw.texture.scale_u, pending_framebuffer_uv ? pending_framebuffer_uv_transform[1] : draw.texture.scale_v, pending_framebuffer_uv ? pending_framebuffer_uv_transform[2] : draw.texture.offset_u, pending_framebuffer_uv ? pending_framebuffer_uv_transform[3] : draw.texture.offset_v);
     glUniform1i(texture_function_, static_cast<GLint>(draw.texture.function));
     glUniform1i(texture_alpha_, draw.texture.alpha_from_texture ? 1 : 0);
     glUniform1i(alpha_test_enabled_, draw.alpha_test.enabled && !draw.clear_mode ? 1 : 0);
