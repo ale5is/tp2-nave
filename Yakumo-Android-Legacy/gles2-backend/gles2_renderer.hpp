@@ -27,6 +27,7 @@ public:
 
 private:
     bool create_program(std::string &error);
+    bool submit_impl(const DrawCall &draw, bool textured);
     void set_error(const char *operation);
 
     GLuint program_{};
