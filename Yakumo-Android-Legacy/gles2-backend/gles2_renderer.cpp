@@ -341,11 +341,12 @@ GLuint Gles2Renderer::framebuffer_texture_for(const DrawCall &draw) {
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T,
         draw.texture.wrap_t == 1u ? GL_REPEAT : GL_CLAMP_TO_EDGE);
 
-    if (target.sample_serial != target.draw_serial) {
+    if (!target.sample_valid || target.sample_serial != target.draw_serial) {
         glCopyTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 0, 0,
             static_cast<GLsizei>(width_), static_cast<GLsizei>(height_), 0);
         if (glGetError() != GL_NO_ERROR) return 0u;
         target.sample_serial = target.draw_serial;
+        target.sample_valid = true;
     }
     return target.sample_texture;
 }
