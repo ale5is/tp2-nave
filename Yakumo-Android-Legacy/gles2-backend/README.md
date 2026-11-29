@@ -36,10 +36,12 @@ to avoid reading from an image while it is attached for drawing. This backend
 currently decodes such textures from guest memory instead, which is stale when
 the game has only rendered them on the GPU.
 
-The framebuffer path also needs a defined presentation/write-back lifecycle.
-Other outstanding work includes fog, lighting, exact separate fixed-colour
-blend behavior, movie upload, UI/ImGui, SDL event/input lifecycle and full
-raw-vertex GPU decode. DXT texture formats are rejected rather than misread.
+The framebuffer path now has an initial GE-transfer write-back path, but still
+needs a proper PSP display-buffer selection and a complete presentation
+lifecycle. Other outstanding work includes fog, lighting, exact separate
+fixed-colour blend behavior, movie upload, UI/ImGui, SDL event/input lifecycle
+and full raw-vertex GPU decode. DXT texture formats are rejected rather than
+misread.
 
 The caller must create and make a GLES2 EGL context current before
 `initialize()`, and call `shutdown()` while that context is current. The
