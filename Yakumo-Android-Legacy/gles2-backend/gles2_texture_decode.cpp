@@ -189,7 +189,7 @@ bool decode_gles2_texture(
     case TextureFormat::Clut32: bits = 32u; break;
     case TextureFormat::Clut8: bits = 8u; break;
     case TextureFormat::Clut4: bits = 4u; break;
-    default: return false; // DXT blocks are deliberately not misread as linear texels.
+    default: return false; // Unknown formats are never reinterpreted as linear texels.
     }
 
     const std::uint32_t buffer_width = std::max<std::uint32_t>(t.buffer_width, width);
