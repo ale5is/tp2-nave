@@ -53,7 +53,7 @@ constexpr char kFragmentShader[] =
     "uniform vec4 u_fog_color;\n"
     "varying float v_fog_depth;\n"
     "float masked_alpha(float v,int mask){ float a=floor(v*255.0+0.5); float outv=0.0; for(int i=0;i<8;i++){ float bitv=exp2(float(i)); if(mod(floor(float(mask)/bitv),2.0)>0.5 && mod(floor(a/bitv),2.0)>0.5) outv+=bitv; } return outv; }\n"
-    "void main(){ vec4 c=v_color; if(u_texture_enabled!=0){ vec4 t=texture2D(u_texture,v_texcoord); if(u_texture_alpha==0)t.a=1.0; if(u_texture_function==0)c*=t; else if(u_texture_function==1)c=vec4(mix(c.rgb,t.rgb,t.a),c.a); else if(u_texture_function==2)c=vec4(mix(c.rgb,t.rgb,t.rgb),c.a*t.a); else if(u_texture_function==4)c=vec4(min(c.rgb+t.rgb,vec3(1.0)),c.a*t.a); else c=t; } if(u_alpha_test_enabled!=0){ float a=masked_alpha(c.a,u_alpha_test_mask); float r=masked_alpha(float(u_alpha_test_reference)/255.0,u_alpha_test_mask); bool pass=true; if(u_alpha_test_function==1)pass=false; else if(u_alpha_test_function==2)pass=(a==r); else if(u_alpha_test_function==3)pass=(a!=r); else if(u_alpha_test_function==4)pass=(a<r); else if(u_alpha_test_function==5)pass=(a<=r); else if(u_alpha_test_function==6)pass=(a>r); else if(u_alpha_test_function==7)pass=(a>=r); if(!pass)discard; } if(u_fog_enabled!=0){ float visibility=clamp((u_fog_end-v_fog_depth)*u_fog_scale,0.0,1.0); c.rgb=mix(u_fog_color.rgb,c.rgb,visibility); } gl_FragColor=c; }\n";
+    "void main(){ vec4 c=v_color; if(u_texture_enabled!=0){ vec4 t=texture2D(u_texture,v_texcoord); if(u_texture_alpha==0)t.a=1.0; if(u_texture_function==0)c*=t; else if(u_texture_function==1)c=vec4(mix(c.rgb,t.rgb,t.a),c.a); else if(u_texture_function==2)c=vec4(mix(c.rgb,t.rgb,t.rgb),c.a*t.a); else if(u_texture_function==4)c=vec4(min(c.rgb+t.rgb,vec3(1.0)),c.a*t.a); else c=t; } if(u_alpha_test_enabled!=0){ float a=masked_alpha(c.a,u_alpha_test_mask); float r=masked_alpha(float(u_alpha_test_reference)/255.0,u_alpha_test_mask); bool pass=true; if(u_alpha_test_function==1)pass=false; else if(u_alpha_test_function==2)pass=(a==r); else if(u_alpha_test_function==3)pass=(a!=r); else if(u_alpha_test_function==4)pass=(a<r); else if(u_alpha_test_function==5)pass=(a<=r); else if(u_alpha_test_function==6)pass=(a>r); else if(u_alpha_test_function==7)pass=(a>=r); if(!pass)discard; } if(u_fog_enabled!=0){ float visibility=clamp((v_fog_depth+u_fog_end)*u_fog_scale,0.0,1.0); c.rgb=mix(u_fog_color.rgb,c.rgb,visibility); } gl_FragColor=c; }\n";
 
 bool has_extension(const char *extensions, const char *wanted) {
     if (extensions == nullptr || wanted == nullptr || *wanted == '\0') return false;
@@ -742,7 +742,7 @@ bool Gles2Renderer::submit_impl(const DrawCall &draw, bool textured) {
                 for (int column = 0; column < 4; ++column)
                     view_position[row] += fog_view_world[column * 4 + row] * source.position[column];
             }
-            vertex.fog_depth = std::abs(view_position[2]);
+            vertex.fog_depth = view_position[2];
         }
         vertices.push_back(vertex);
     }
