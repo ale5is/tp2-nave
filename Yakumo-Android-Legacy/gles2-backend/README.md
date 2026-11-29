@@ -36,13 +36,13 @@ This directory contains a separate GLES2 backend against Yakumo's existing
 ## Remaining work
 
 This is a backend seam and prototype, not a complete Android Yakumo port. It is
-not yet installed into the upstream Android application/runtime. The largest
-renderer gap is framebuffer handling: Yakumo keeps one offscreen target per PSP
-framebuffer address, tracks its stride/format and draw serial, detects when a
-texture address aliases that target, and samples a separate copy of the target
-to avoid reading from an image while it is attached for drawing. This backend
-currently decodes such textures from guest memory instead, which is stale when
-the game has only rendered them on the GPU.
+not yet installed into the upstream Android application/runtime. Framebuffer
+support is still partial: the backend owns per-address offscreen targets,
+tracks stride/format and draw serial, creates separate sampling copies for
+framebuffer texture aliases, and has an initial readback path for GE block
+transfers. The full HLE display-flip lifecycle and CPU/main-RAM framebuffer
+upload are not integrated, and guest-memory alias detection remains sampled
+rather than a write-generation guarantee.
 
 The framebuffer path now has an initial GE-transfer write-back path and an explicit display-buffer selection API. The remaining integration step is wiring the PSP sceDisplaySetFrameBuf HLE call into that API and validating the complete presentation lifecycle. Other outstanding work includes exact separate fixed-colour blend behavior, movie upload, UI/ImGui, SDL event/input lifecycle, full raw-vertex GPU decode/skinning. Lighting and fog now have initial GLES2 shader implementations, but still need image-by-image comparison against Vulkan on representative scenes and profiling on the Mali-450. 
 
