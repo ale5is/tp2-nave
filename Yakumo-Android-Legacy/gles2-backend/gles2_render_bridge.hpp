@@ -57,6 +57,10 @@ public:
         return renderer_.select_display_framebuffer(address, stride, format);
     }
     bool set_psp_display_framebuffer(std::uint32_t guest_address, std::uint32_t stride, std::uint32_t format) {
+        if (guest_address == 0u) {
+            renderer_.clear_display_framebuffer();
+            return true;
+        }
         const std::uint32_t address = (guest_address & 0xFF000000u) == 0u
             ? (guest_address | 0x04000000u) : guest_address;
         return renderer_.select_display_framebuffer(address, stride, format);
