@@ -22,7 +22,7 @@
      // While the free camera flies: the GE's state when the frame's first
      // display list started and every run of a list since, so the photo mode
      // can draw the frame again from another place (replay_frame).
-@@ -199,7 +207,26 @@
+@@ -199,6 +207,22 @@
          media().ge.set_view_hook(camera::free_camera_view_hook(memory));
      }
  #endif
