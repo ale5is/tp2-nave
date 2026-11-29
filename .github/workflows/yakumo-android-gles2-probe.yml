@@ -26,8 +26,7 @@ jobs:
           sudo apt-get install -y glslang-tools
           glslangValidator -S vert Yakumo-Android-Legacy/gles2-shaders/ge.vert
           glslangValidator -S frag Yakumo-Android-Legacy/gles2-shaders/ge.frag
-          python3 Yakumo-Android-Legacy/tools/validate_embedded_gles2_shaders.py \\
-            Yakumo-Android-Legacy/gles2-backend/gles2_renderer.cpp glslangValidator
+          python3 Yakumo-Android-Legacy/tools/validate_embedded_gles2_shaders.py Yakumo-Android-Legacy/gles2-backend/gles2_renderer.cpp glslangValidator
 
       - name: Test PSP texture decoder on host
         run: |
