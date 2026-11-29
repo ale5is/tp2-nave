@@ -22,10 +22,11 @@
      // While the free camera flies: the GE's state when the frame's first
      // display list started and every run of a list since, so the photo mode
      // can draw the frame again from another place (replay_frame).
-@@ -199,6 +207,22 @@
+@@ -199,7 +207,22 @@
          media().ge.set_view_hook(camera::free_camera_view_hook(memory));
      }
  #endif
+-    media().ge.set_transfer_sink([&rt](const gpu::BlockTransfer &transfer) { block_transfer(rt, transfer); });
 +#if defined(MHP3RD_HAS_GLES2_RENDERER)
 +    if (media().gles2_renderer) {
 +        gpu::Gles2RenderBridge &bridge = *media().gles2_renderer;
