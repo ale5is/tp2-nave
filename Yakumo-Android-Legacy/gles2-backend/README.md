@@ -23,6 +23,7 @@ This directory contains a separate GLES2 backend against Yakumo's existing
 - Per-address GLES2 offscreen color/depth targets. Exact-base framebuffer texture aliases are copied with `glCopyTexImage2D` into a separate sampling texture, never sampled from the currently attached color texture; the copy is refreshed after subsequent draws via a target draw serial.
 - Pending framebuffer-alias texture selection is consumed at the start of each draw submission, so an early validation failure cannot leak a previous draw's transient texture into a later submission.
 - The framebuffer sampling copy has an explicit validity bit: a newly allocated copy is populated even when its target draw serial is still zero, avoiding a first-use sample from undefined texture storage.
+- Framebuffer texture alias lookup now accepts interior guest addresses only for direct, unswizzled 16/32-bit views with matching pixel size and row stride, validates the pixel-aligned subregion against the 480x272 target, and offsets the UV transform to that subregion. A sparse guest-memory snapshot (one word per 256 bytes, captured before the first target draw) rejects the GPU copy if the guest has since modified any sampled region. This is conservative: targets first created without a GuestMemory-backed submit do not gain alias eligibility.
 
 ## Remaining work
 
