@@ -339,7 +339,6 @@ bool Gles2Renderer::read_back_framebuffer(
     std::uint32_t address, psprecomp::GuestMemory &memory) {
     const std::uint32_t wanted = psprecomp::GuestMemory::canonical(address);
     auto selected = render_targets_.end();
-    std::uint32_t selected_base = 0u;
     for (auto it = render_targets_.begin(); it != render_targets_.end(); ++it) {
         const RenderTarget &target = it->second;
         if (!target.framebuffer || target.stride < 480u || target.format > 3u) continue;
@@ -351,7 +350,6 @@ bool Gles2Renderer::read_back_framebuffer(
             (selected == render_targets_.end() ||
                 target.draw_serial > selected->second.draw_serial)) {
             selected = it;
-            selected_base = base;
         }
     }
     if (selected == render_targets_.end()) return false;
