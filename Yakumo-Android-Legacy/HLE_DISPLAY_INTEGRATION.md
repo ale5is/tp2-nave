@@ -51,14 +51,26 @@ and stack unwinding.
 
 ```cpp
 {
-    auto attachment = media().gles2_bridge->scoped_attach(media().ge, rt.memory());
     bool finished = false;
-    list.pc = media().ge.execute(rt.memory(), list.pc, list.stall, finished);
+    std::uint32_t next_pc = list.pc;
+    const bool renderer_ok = media().gles2_bridge->execute_display_list(
+        media().ge, rt.memory(), list.pc, list.stall, next_pc, finished);
+    list.pc = next_pc;
+    if (!renderer_ok) {
+        const std::string &render_error = media().gles2_bridge->last_render_error();
+        const std::string &transfer_error = media().gles2_bridge->last_transfer_error();
+        log_once("gles2-ge-backend",
+            "[gles2] GE backend failed: " +
+            (!render_error.empty() ? render_error : transfer_error));
+        finished = true;
+    }
 }
 ```
 
 The guard must not outlive either `GeState` or `GuestMemory`. The bridge
-installs both the decoded draw sink and the GE block-transfer sink.
+installs both the decoded draw sink and the GE block-transfer sink, records
+render/transfer failures, and exposes a checked `execute_display_list()` helper.
+The HLE must inspect its return value before accepting the list as rendered.
 
 Photo-mode replay (`replay_frame`) also installs a Vulkan draw sink in this
 revision; it needs a separate GLES2 replay path before photo mode can be
