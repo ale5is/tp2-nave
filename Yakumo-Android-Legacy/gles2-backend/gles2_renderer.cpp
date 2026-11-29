@@ -35,7 +35,12 @@ constexpr char kFragmentShader[] =
     "uniform int u_texture_enabled;\n"
     "uniform int u_texture_function;\n"
     "uniform int u_texture_alpha;\n"
-    "void main(){ vec4 c=v_color; if(u_texture_enabled!=0){ vec4 t=texture2D(u_texture,v_texcoord); if(u_texture_alpha==0)t.a=1.0; if(u_texture_function==0)c*=t; else if(u_texture_function==1)c=vec4(mix(c.rgb,t.rgb,t.a),c.a); else if(u_texture_function==2)c=vec4(mix(c.rgb,t.rgb,t.rgb),c.a*t.a); else if(u_texture_function==4)c=vec4(min(c.rgb+t.rgb,vec3(1.0)),c.a*t.a); else c=t; } gl_FragColor=c; }\n";
+    "uniform int u_alpha_test_enabled;\n"
+    "uniform int u_alpha_test_function;\n"
+    "uniform int u_alpha_test_reference;\n"
+    "uniform int u_alpha_test_mask;\n"
+    "float masked_alpha(float v,int mask){ float a=floor(v*255.0+0.5); float outv=0.0; for(int i=0;i<8;i++){ float bitv=exp2(float(i)); if(mod(floor(float(mask)/bitv),2.0)>0.5 && mod(floor(a/bitv),2.0)>0.5) outv+=bitv; } return outv; }\n"
+    "void main(){ vec4 c=v_color; if(u_texture_enabled!=0){ vec4 t=texture2D(u_texture,v_texcoord); if(u_texture_alpha==0)t.a=1.0; if(u_texture_function==0)c*=t; else if(u_texture_function==1)c=vec4(mix(c.rgb,t.rgb,t.a),c.a); else if(u_texture_function==2)c=vec4(mix(c.rgb,t.rgb,t.rgb),c.a*t.a); else if(u_texture_function==4)c=vec4(min(c.rgb+t.rgb,vec3(1.0)),c.a*t.a); else c=t; } if(u_alpha_test_enabled!=0){ float a=masked_alpha(c.a,u_alpha_test_mask); float r=masked_alpha(float(u_alpha_test_reference)/255.0,u_alpha_test_mask); bool pass=true; if(u_alpha_test_function==1)pass=false; else if(u_alpha_test_function==2)pass=(a==r); else if(u_alpha_test_function==3)pass=(a!=r); else if(u_alpha_test_function==4)pass=(a<r); else if(u_alpha_test_function==5)pass=(a<=r); else if(u_alpha_test_function==6)pass=(a>r); else if(u_alpha_test_function==7)pass=(a>=r); if(!pass)discard; } gl_FragColor=c; }\n";
 
 bool compile_shader(GLuint shader, const char *source, std::string &error) {
     glShaderSource(shader, 1, &source, nullptr);
@@ -58,6 +63,45 @@ void multiply(const float *a, const float *b, float *out) {
             for (int k = 0; k < 4; ++k)
                 result[column * 4 + row] += a[k * 4 + row] * b[column * 4 + k];
     std::copy(result, result + 16, out);
+}
+
+GLenum compare_function(std::uint32_t function) {
+    switch (function) {
+    case 0u: return GL_NEVER;
+    case 1u: return GL_ALWAYS;
+    case 2u: return GL_EQUAL;
+    case 3u: return GL_NOTEQUAL;
+    case 4u: return GL_LESS;
+    case 5u: return GL_LEQUAL;
+    case 6u: return GL_GREATER;
+    default: return GL_GEQUAL;
+    }
+}
+
+GLenum blend_factor(std::uint32_t factor, bool source) {
+    switch (factor) {
+    case 0u: return source ? GL_DST_COLOR : GL_SRC_COLOR;
+    case 1u: return source ? GL_ONE_MINUS_DST_COLOR : GL_ONE_MINUS_SRC_COLOR;
+    case 2u: case 6u: return GL_SRC_ALPHA;
+    case 3u: case 7u: return GL_ONE_MINUS_SRC_ALPHA;
+    case 4u: case 8u: return GL_DST_ALPHA;
+    case 5u: case 9u: return GL_ONE_MINUS_DST_ALPHA;
+    case 10u: return GL_CONSTANT_COLOR;
+    case 16u: return GL_ONE;
+    case 17u: return GL_ZERO;
+    case 18u: return GL_ONE_MINUS_CONSTANT_COLOR;
+    default: return source ? GL_ONE : GL_ZERO;
+    }
+}
+
+GLenum blend_equation(std::uint32_t equation) {
+    switch (equation) {
+    case 1u: return GL_FUNC_SUBTRACT;
+    case 2u: return GL_FUNC_REVERSE_SUBTRACT;
+    case 3u: return GL_MIN;
+    case 4u: return GL_MAX;
+    default: return GL_FUNC_ADD;
+    }
 }
 
 GLenum primitive_mode(PrimitiveType type) {
@@ -121,7 +165,11 @@ bool Gles2Renderer::create_program(std::string &error) {
     uv_transform_ = glGetUniformLocation(program_, "u_uv_transform");
     texture_function_ = glGetUniformLocation(program_, "u_texture_function");
     texture_alpha_ = glGetUniformLocation(program_, "u_texture_alpha");
-    return mvp_ >= 0 && sampler_ >= 0 && texture_enabled_ >= 0 && uv_transform_ >= 0 && texture_function_ >= 0 && texture_alpha_ >= 0;
+    alpha_test_enabled_ = glGetUniformLocation(program_, "u_alpha_test_enabled");
+    alpha_test_function_ = glGetUniformLocation(program_, "u_alpha_test_function");
+    alpha_test_reference_ = glGetUniformLocation(program_, "u_alpha_test_reference");
+    alpha_test_mask_ = glGetUniformLocation(program_, "u_alpha_test_mask");
+    return mvp_ >= 0 && sampler_ >= 0 && texture_enabled_ >= 0 && uv_transform_ >= 0 && texture_function_ >= 0 && texture_alpha_ >= 0 && alpha_test_enabled_ >= 0 && alpha_test_function_ >= 0 && alpha_test_reference_ >= 0 && alpha_test_mask_ >= 0;
 }
 
 bool Gles2Renderer::initialize(std::uint32_t width, std::uint32_t height, std::string &error) {
@@ -160,6 +208,8 @@ void Gles2Renderer::shutdown() {
     index_buffer_ = vertex_buffer_ = program_ = texture_ = 0;
     texture_key_valid_ = false;
     position_ = color_ = texcoord_ = mvp_ = sampler_ = texture_enabled_ = -1;
+    uv_transform_ = texture_function_ = texture_alpha_ = -1;
+    alpha_test_enabled_ = alpha_test_function_ = alpha_test_reference_ = alpha_test_mask_ = -1;
 }
 
 bool Gles2Renderer::resize(std::uint32_t width, std::uint32_t height) {
@@ -278,10 +328,25 @@ bool Gles2Renderer::submit_impl(const DrawCall &draw, bool textured) {
     glUniform4f(uv_transform_, draw.texture.scale_u, draw.texture.scale_v, draw.texture.offset_u, draw.texture.offset_v);
     glUniform1i(texture_function_, static_cast<GLint>(draw.texture.function));
     glUniform1i(texture_alpha_, draw.texture.alpha_from_texture ? 1 : 0);
+    glUniform1i(alpha_test_enabled_, draw.alpha_test.enabled ? 1 : 0);
+    glUniform1i(alpha_test_function_, static_cast<GLint>(draw.alpha_test.function));
+    glUniform1i(alpha_test_reference_, static_cast<GLint>(draw.alpha_test.reference & 0xffu));
+    glUniform1i(alpha_test_mask_, static_cast<GLint>(draw.alpha_test.mask & 0xffu));
     if (textured) { glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, texture_); }
     if (draw.depth.test_enabled && !draw.through) glEnable(GL_DEPTH_TEST);
     else glDisable(GL_DEPTH_TEST);
     glDepthMask(draw.depth.write_enabled ? GL_TRUE : GL_FALSE);
+    glDepthFunc(compare_function(draw.depth.function));
+    if (draw.blend.enabled) {
+        glEnable(GL_BLEND);
+        glBlendColor(static_cast<GLfloat>(draw.blend.fixed_source & 0xffu) / 255.0f,
+            static_cast<GLfloat>((draw.blend.fixed_source >> 8u) & 0xffu) / 255.0f,
+            static_cast<GLfloat>((draw.blend.fixed_source >> 16u) & 0xffu) / 255.0f,
+            static_cast<GLfloat>((draw.blend.fixed_source >> 24u) & 0xffu) / 255.0f);
+        glBlendEquation(blend_equation(draw.blend.equation));
+        glBlendFunc(blend_factor(draw.blend.source_factor, true),
+            blend_factor(draw.blend.destination_factor, false));
+    } else { glDisable(GL_BLEND); }
     if (draw.culling_enabled && !draw.through && draw.primitive != PrimitiveType::Sprites) {
         glEnable(GL_CULL_FACE);
         glFrontFace(draw.cull_clockwise ? GL_CW : GL_CCW);
