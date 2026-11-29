@@ -19,4 +19,15 @@ bool decode_gles2_texture(
     std::size_t clut_bytes,
     std::vector<std::uint32_t> &rgba);
 
+// Decodes a PSP display framebuffer (formats 5650, 5551, 4444 or 8888)
+// into RGBA8888 words. Source rows use the PSP pixel stride, not visible width.
+bool decode_gles2_display_framebuffer(
+    const std::uint8_t *source,
+    std::size_t source_bytes,
+    std::uint32_t width,
+    std::uint32_t height,
+    std::uint32_t stride,
+    std::uint32_t pixel_format,
+    std::vector<std::uint32_t> &rgba);
+
 } // namespace mhp3rd::gpu
