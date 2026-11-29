@@ -110,9 +110,9 @@ Mali-450 runtime validation.
   and must not enable Vulkan's `gpu_decode()` or `skinning_replay()`.
   Software-decoded vertices are required.
 - DXT1/3/5 compressed texture decoding now has a PSP-native CPU implementation
-  and synthetic regression tests. Swizzled DXT remains deliberately rejected
-  until its exact memory layout is established; the decoder still needs
-  validation against captured game textures.
+  and synthetic regression tests. DXT uses the PSP-specific 4x4 block-row layout independently of the GE
+  swizzle flag, matching the reference software renderer. The decoder still
+  needs validation against captured MHP3rd textures.
 - Exact PSP blend behavior is incomplete, especially distinct fixed source
   and destination colors; GLES2 exposes one blend constant in the core path.
 - Main-RAM movie framebuffer upload, full UI/ImGui backend, SDL3 Android
