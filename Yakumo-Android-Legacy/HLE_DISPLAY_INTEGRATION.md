@@ -72,6 +72,12 @@ installs both the decoded draw sink and the GE block-transfer sink, records
 render/transfer failures, and exposes a checked `execute_display_list()` helper.
 The HLE must inspect its return value before accepting the list as rendered.
 
+The bridge intentionally does not enable `GeState::set_raw_vertices()` or
+`set_skinning_replay()`: those are Vulkan GPU-decode paths. Leave raw decoding
+disabled so `GeState` supplies software-decoded `DrawCall::vertices`; the GLES2
+renderer consumes those vertices and their normals. Do not call
+`renderer.gpu_decode()` or `renderer.skinning_replay()` in the GLES2 profile.
+
 Photo-mode replay (`replay_frame`) also installs a Vulkan draw sink in this
 revision; it needs a separate GLES2 replay path before photo mode can be
 enabled. Keep it disabled for the first Android GLES2 integration.
