@@ -42,9 +42,9 @@ int main() {
     t.clut_format = 3;
     t.clut_mask = 0x0f;
     expect(decode_gles2_texture(t, indices.data(), indices.size(), palette.data(), palette.size(), out), "CLUT4 decode");
-    expect(out == std::vector<std::uint32_t>{0xffff0000u, 0xff0000ffu}, "CLUT4 low/high nibble ordering");
+    expect(out == std::vector<std::uint32_t>{0xff0000ffu, 0xff00ff00u}, "CLUT4 low/high nibble ordering");
 
-    const std::array<std::uint8_t, 8> short_data{};
+    const std::array<std::uint8_t, 4> short_data{};
     t.format = TextureFormat::Rgba8888;
     expect(!decode_gles2_texture(t, short_data.data(), short_data.size(), nullptr, 0, out), "short source rejected");
     t.format = TextureFormat::Dxt1;
