@@ -7,6 +7,7 @@ endif()
 
 add_library(yakumo_gles2_backend STATIC
     gles2_renderer.cpp
+    gles2_texture_decode.cpp
 )
 
 target_include_directories(yakumo_gles2_backend PUBLIC
