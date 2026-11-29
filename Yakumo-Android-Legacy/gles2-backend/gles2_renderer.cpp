@@ -399,6 +399,8 @@ void Gles2Renderer::present_render_target() {
 bool Gles2Renderer::submit(const DrawCall &draw) { return submit_impl(draw, false); }
 
 bool Gles2Renderer::submit_impl(const DrawCall &draw, bool textured) {
+    const GLuint pending_framebuffer_texture = framebuffer_sample_texture_;
+    framebuffer_sample_texture_ = 0u;
     if (!ready() || draw.vertices.empty() || draw.vertices.size() > 65535u || draw.raw_vertices)
         return false;
     if (!bind_render_target(draw)) return false;
@@ -500,8 +502,7 @@ bool Gles2Renderer::submit_impl(const DrawCall &draw, bool textured) {
     glUniform1i(alpha_test_mask_, static_cast<GLint>(draw.alpha_test.mask & 0xffu));
     if (textured) {
         glActiveTexture(GL_TEXTURE0);
-        const GLuint selected_texture = framebuffer_sample_texture_ ? framebuffer_sample_texture_ : texture_;
-        framebuffer_sample_texture_ = 0u;
+        const GLuint selected_texture = pending_framebuffer_texture ? pending_framebuffer_texture : texture_;
         glBindTexture(GL_TEXTURE_2D, selected_texture);
     }
     if (draw.clear_mode) {
