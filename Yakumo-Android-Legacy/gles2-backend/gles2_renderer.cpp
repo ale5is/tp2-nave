@@ -301,6 +301,12 @@ bool Gles2Renderer::bind_render_target(const DrawCall &draw) {
             render_targets_.erase(it);
             return false;
         }
+        glDisable(GL_SCISSOR_TEST);
+        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+        glDepthMask(GL_TRUE);
+        glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+        glClearDepthf(1.0f);
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     } else {
         target.stride = draw.target.color_stride;
         target.format = draw.target.color_format;
