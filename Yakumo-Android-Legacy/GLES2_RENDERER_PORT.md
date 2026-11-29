@@ -63,11 +63,14 @@ A standalone first-pass implementation now lives in `gles2-backend/`:
 - It compiles/links GLES2 shaders at runtime and retains the driver's shader log on failure.
 - It streams CPU-decoded vertices and 16-bit indices through bounded-per-draw GL buffer uploads.
 - It handles object-space MVP transforms, PSP through-mode coordinate conversion, vertex colour, primitive selection, depth test/write and face culling.
-- It rejects raw-vertex decode and PSP sprites explicitly rather than rendering invalid geometry.
+- It rejects raw-vertex decode rather than rendering invalid geometry.
+- It expands PSP sprite vertex pairs into two triangles, preserving the GE's second-vertex depth/color/normal rule.
+- A separate CPU decoder now converts PSP 5650/5551/4444/8888 and CLUT4/8/16/32 textures, including block-aligned swizzled payloads, into RGBA8888. It is not yet wired to guest-memory reads or GLES texture upload.
+- DXT1/3/5 remain explicitly unsupported by this GLES2 decoder.
 - Its CMake target links only GLESv2 and includes the pinned upstream GPU/PSP headers.
 
 The Android CI now has a separate NDK cross-compile step for this backend targeting `armeabi-v7a` / API 22, in addition to the diagnostic APK. The diagnostic APK is still not the Yakumo game port.
 
 ### Remaining integration work
 
-This backend is not yet called by Yakumo's game loop. The Vulkan renderer still owns SDL window/event handling, frame pacing, render targets, readback, audio/video presentation and ImGui. Next integration work is to extract a backend-neutral renderer surface, create the SDL GLES context on Android, route GE draw sinks to `Gles2Renderer`, and then add texture upload, PSP blend/alpha/fog/lighting, sprite expansion, framebuffer transfers and UI. No game-ready APK or physical TV test is claimed.
+This backend is not yet called by Yakumo's game loop. The Vulkan renderer still owns SDL window/event handling, frame pacing, render targets, readback, audio/video presentation and ImGui. Next integration work is to extract a backend-neutral renderer surface, create the SDL GLES context on Android, route GE draw sinks to `Gles2Renderer`, and then connect the standalone texture decoder to guest-memory snapshots and GLES texture upload, add PSP blend/alpha/fog/lighting, framebuffer transfers and UI. No game-ready APK or physical TV test is claimed.
