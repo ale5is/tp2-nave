@@ -12,7 +12,7 @@ This directory contains a separate GLES2 backend against Yakumo's existing
 - Block-aligned PSP swizzle deswizzling and bounds-checked guest-memory snapshots.
 - GLES2 texture upload with a last-texture upload cache, UV scale/offset and texture functions (modulate, decal, blend, replace, add).
 - Alpha test with PSP comparison functions and reference mask.
-- PSP viewport/scissor mapping, depth range, depth compare/write, culling and blend factors/equations.
+- PSP viewport/scissor mapping, depth range, depth compare/write, culling and blend factors/equations. Optional MIN/MAX equations are now gated by an exact `GL_EXT_blend_minmax` extension-token check; unsupported devices fail the affected draw explicitly instead of issuing an invalid GL enum.
 - GE clear-mode draws with independent RGB/alpha write masks, blend/texture bypass and optional depth-buffer writes. Yakumo defines clear flag bits 8..10 as color, alpha/stencil and depth; the draw-call representation normalizes them to bits 0..2.
 - `Gles2RenderBridge` installs draw and GE block-transfer sinks. Block transfers
   validate all source and destination rows before writing, snapshot the full
