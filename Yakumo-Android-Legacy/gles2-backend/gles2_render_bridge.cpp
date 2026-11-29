@@ -14,16 +14,28 @@ constexpr std::uint64_t kMaxTransferBytes = 16u * 1024u * 1024u;
 bool transfer_extent(std::uint32_t base, std::uint32_t stride, std::uint32_t x,
     std::uint32_t y, std::uint32_t width, std::uint32_t height, std::uint32_t bytes_per_pixel,
     std::uint64_t &row_bytes, std::uint64_t &first_address) noexcept {
-    if (width == 0u || height == 0u || bytes_per_pixel == 0u || bytes_per_pixel > 4u || stride == 0u)
+    if (width == 0u || height == 0u || bytes_per_pixel == 0u || bytes_per_pixel > 4u ||
+        stride == 0u || static_cast<std::uint64_t>(x) + width > stride)
         return false;
+
+    const std::uint64_t maximum = std::numeric_limits<std::uint64_t>::max();
+    const std::uint64_t row_start_pixels = static_cast<std::uint64_t>(y) * stride + x;
+    const std::uint64_t final_row_pixels = static_cast<std::uint64_t>(height - 1u) * stride;
+    if (row_start_pixels > maximum / bytes_per_pixel ||
+        final_row_pixels > maximum / bytes_per_pixel)
+        return false;
+
     row_bytes = static_cast<std::uint64_t>(width) * bytes_per_pixel;
-    const std::uint64_t row_start = (static_cast<std::uint64_t>(y) * stride + x) * bytes_per_pixel;
-    first_address = static_cast<std::uint64_t>(base) + row_start;
-    const std::uint64_t last_row = static_cast<std::uint64_t>(height - 1u) * stride * bytes_per_pixel;
-    return row_bytes <= kMaxTransferBytes &&
-        row_bytes * height <= kMaxTransferBytes &&
-        first_address <= std::numeric_limits<std::uint32_t>::max() &&
-        first_address + last_row + row_bytes <=
+    const std::uint64_t row_start_bytes = row_start_pixels * bytes_per_pixel;
+    const std::uint64_t final_row_bytes = final_row_pixels * bytes_per_pixel;
+    if (row_start_bytes > maximum - base) return false;
+    first_address = static_cast<std::uint64_t>(base) + row_start_bytes;
+    if (final_row_bytes > maximum - first_address ||
+        row_bytes > maximum - first_address - final_row_bytes)
+        return false;
+
+    return row_bytes <= kMaxTransferBytes && row_bytes * height <= kMaxTransferBytes &&
+        first_address + final_row_bytes + row_bytes <=
             static_cast<std::uint64_t>(std::numeric_limits<std::uint32_t>::max()) + 1u;
 }
 
