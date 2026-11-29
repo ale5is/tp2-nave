@@ -18,6 +18,10 @@ public:
     void shutdown();
     void begin_frame();
     void end_frame();
+    bool select_display_framebuffer(std::uint32_t address, std::uint32_t stride, std::uint32_t format) {
+        return renderer_.select_display_framebuffer(address, stride, format);
+    }
+    void clear_display_framebuffer() noexcept { renderer_.clear_display_framebuffer(); }
     bool resize(std::uint32_t width, std::uint32_t height);
 
     [[nodiscard]] Gles2Renderer &renderer() noexcept { return renderer_; }
