@@ -71,6 +71,10 @@ private:
     GLint alpha_test_function_{-1};
     GLint alpha_test_reference_{-1};
     GLint alpha_test_mask_{-1};
+    GLint fog_enabled_{-1};
+    GLint fog_end_{-1};
+    GLint fog_scale_{-1};
+    GLint fog_color_{-1};
     GLuint vertex_buffer_{};
     GLuint index_buffer_{};
     GLuint texture_{};
