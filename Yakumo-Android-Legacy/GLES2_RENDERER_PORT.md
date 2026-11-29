@@ -74,3 +74,23 @@ The Android CI now has a separate NDK cross-compile step for this backend target
 ### Remaining integration work
 
 This backend is not yet called by Yakumo's game loop. The Vulkan renderer still owns SDL window/event handling, frame pacing, render targets, readback, audio/video presentation and ImGui. Next integration work is to extract a backend-neutral renderer surface, create the SDL GLES context on Android, route GE draw sinks to `Gles2Renderer`, and then connect the standalone texture decoder to guest-memory snapshots and GLES texture upload, add PSP blend/alpha/fog/lighting, framebuffer transfers and UI. No game-ready APK or physical TV test is claimed.
+
+### GLES2 framebuffer write-back checkpoint
+
+The standalone backend now exposes has_framebuffer_for_address() and
+read_back_framebuffer(). The latter reads the matching offscreen FBO with
+glReadPixels, restores the previous framebuffer binding and pack alignment,
+flips the OpenGL bottom-up rows, resamples the GLES surface to the PSP's
+480x272 logical framebuffer, and packs the target's PSP 5650/5551/4444/8888
+format. It writes only the visible 480 pixels of each guest row, preserving
+stride padding, and refreshes the target's guest-memory comparison snapshot.
+
+The GE block-transfer sink now invokes that readback before copying whenever
+the source lies inside a known GLES2 render target. A failed readback fails
+the transfer explicitly rather than using stale guest RAM. The alias snapshot
+sampling interval was tightened from 256 to 64 bytes; this reduces but does
+not eliminate the chance of missing CPU writes between sampled words.
+
+This path is compiled for ARMv7/API 22 in CI, but has not yet been exercised
+against a live EGL context or on the Philips MT5861. Its nearest-neighbour
+resampling and GL readback orientation still require runtime image comparison.
