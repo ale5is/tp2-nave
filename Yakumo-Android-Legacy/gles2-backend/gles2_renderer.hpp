@@ -2,7 +2,7 @@
 
 #include "ge_state.hpp"
 #include "gles2_texture_decode.hpp"
-#include "guest_memory.hpp"
+#include "psprecomp/guest_memory.hpp"
 
 #include <GLES2/gl2.h>
 #include <cstdint>
