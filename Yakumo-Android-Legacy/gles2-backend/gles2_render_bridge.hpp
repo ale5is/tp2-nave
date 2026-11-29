@@ -52,7 +52,7 @@ public:
     void detach();
     void shutdown();
     void begin_frame();
-    void end_frame(const psprecomp::GuestMemory *memory = nullptr);
+    bool end_frame(const psprecomp::GuestMemory *memory = nullptr);
     bool select_display_framebuffer(std::uint32_t address, std::uint32_t stride, std::uint32_t format) {
         return renderer_.select_display_framebuffer(address, stride, format);
     }
