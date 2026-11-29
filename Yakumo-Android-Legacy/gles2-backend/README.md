@@ -22,6 +22,7 @@ This directory contains a separate GLES2 backend against Yakumo's existing
 - PSP through-mode coordinate conversion for a 480x272 target, frame clear/flush and resize.
 - Per-address GLES2 offscreen color/depth targets. Exact-base framebuffer texture aliases are copied with `glCopyTexImage2D` into a separate sampling texture, never sampled from the currently attached color texture; the copy is refreshed after subsequent draws via a target draw serial.
 - Pending framebuffer-alias texture selection is consumed at the start of each draw submission, so an early validation failure cannot leak a previous draw's transient texture into a later submission.
+- The framebuffer sampling copy has an explicit validity bit: a newly allocated copy is populated even when its target draw serial is still zero, avoiding a first-use sample from undefined texture storage.
 
 ## Remaining work
 
