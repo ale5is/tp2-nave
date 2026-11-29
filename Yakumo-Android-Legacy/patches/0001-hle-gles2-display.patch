@@ -1,0 +1,103 @@
+diff --git a/profiles/mhp3rd/host/hle/hle_media.cpp b/profiles/mhp3rd/host/hle/hle_media.cpp
+index 0000000..0000000 100644
+--- a/profiles/mhp3rd/host/hle/hle_media.cpp
++++ b/profiles/mhp3rd/host/hle/hle_media.cpp
+@@
+ #include "gpu/ge_state.hpp"
++#if defined(MHP3RD_HAS_GLES2_RENDERER)
++#include "gpu/gles2_render_bridge.hpp"
++#endif
+@@
+ #if defined(MHP3RD_HAS_RENDERER)
+     std::unique_ptr<gpu::VulkanRenderer> renderer;
+ #endif
++#if defined(MHP3RD_HAS_GLES2_RENDERER)
++    // The platform layer must create and make an EGL ES2 context current
++    // before register_media()/initialize_renderer() is called.
++    std::unique_ptr<gpu::Gles2RenderBridge> gles2_renderer;
++    bool gles2_frame_started{};
++#endif
+@@
+ #if defined(MHP3RD_HAS_RENDERER)
+     if (media().renderer && media().renderer->available()) {
+@@
+     }
+ #endif
+-    media().ge.set_transfer_sink([&rt](const gpu::BlockTransfer &transfer) { block_transfer(rt, transfer); });
++#if defined(MHP3RD_HAS_GLES2_RENDERER)
++    if (media().gles2_renderer) {
++        gpu::Gles2RenderBridge &bridge = *media().gles2_renderer;
++        if (!media().gles2_frame_started) {
++            bridge.begin_frame();
++            media().gles2_frame_started = true;
++        }
++        // The GLES2 path deliberately uses the GE's CPU vertex decoder.
++        // Yakumo's raw GPU vertex decode and skinning replay are Vulkan paths.
++        media().ge.set_raw_vertices(false, false);
++        media().ge.set_skinning_replay(false);
++        bridge.attach(media().ge, rt.memory());
++    } else
++#endif
++#if !defined(MHP3RD_HAS_GLES2_RENDERER)
++    media().ge.set_transfer_sink([&rt](const gpu::BlockTransfer &transfer) { block_transfer(rt, transfer); });
++#else
++    {
++        media().ge.set_transfer_sink([&rt](const gpu::BlockTransfer &transfer) { block_transfer(rt, transfer); });
++    }
++#endif
+@@
+     list.done = finished;
++#if defined(MHP3RD_HAS_GLES2_RENDERER)
++    if (media().gles2_renderer) media().gles2_renderer->detach();
++    else
++#endif
++    {
+     media().ge.set_draw_sink(nullptr);
+     media().ge.set_view_hook(nullptr);
+     media().ge.set_transfer_sink(nullptr);
++    }
+@@
+ #if defined(MHP3RD_HAS_RENDERER)
++#if defined(MHP3RD_HAS_GLES2_RENDERER)
++#error "Build either MHP3RD_HAS_RENDERER or MHP3RD_HAS_GLES2_RENDERER, not both"
++#endif
+     if (!media().renderer || !media().renderer->available()) {
+@@
+     if (renderer.take_hide_hud_toggle()) gpu::hud::toggle();
+@@
+-#else
++#elif defined(MHP3RD_HAS_GLES2_RENDERER)
++    if (!media().gles2_renderer) {
++        perf::end_frame(kernel().now_us());
++        return;
++    }
++    const DisplayState &display = media().display;
++    const bool selected = media().gles2_renderer->set_psp_display_framebuffer(
++        display.framebuffer, display.buffer_width, display.pixel_format);
++    const bool presented = selected && media().gles2_renderer->end_frame(&rt.memory());
++    if (!presented) {
++        const std::string &error = media().gles2_renderer->last_render_error();
++        log_once("gles2-present", error.empty() ?
++            "[gles2] display framebuffer could not be presented" :
++            std::string("[gles2] ") + error);
++    }
++    media().gles2_frame_started = false;
++    perf::end_frame(kernel().now_us(), presented);
++#else
+     (void)rt;
+     perf::end_frame(kernel().now_us());
+ #endif
+@@
+ void initialize_renderer() {
+-#if defined(MHP3RD_HAS_RENDERER)
++#if defined(MHP3RD_HAS_GLES2_RENDERER)
++    auto bridge = std::make_unique<gpu::Gles2RenderBridge>();
++    std::string error;
++    if (!bridge->initialize(480u, 272u, error)) {
++        std::cerr << "GLES2 renderer: initialization failed: " << error << "\n";
++        return;
++    }
++    media().gles2_renderer = std::move(bridge);
++#elif defined(MHP3RD_HAS_RENDERER)
+     (void)ensure_renderer();
+*** End Patch
