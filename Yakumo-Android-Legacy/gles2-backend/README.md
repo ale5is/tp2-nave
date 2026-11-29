@@ -18,6 +18,10 @@ This directory contains a separate GLES2 backend against Yakumo's existing
   validate all source and destination rows before writing, snapshot the full
   source rectangle to preserve overlapping copies, reject invalid ranges and
   transfers over 16 MiB, and expose failures through `last_transfer_error()`.
+  Draw submission failures are retained in `last_render_error()`; `healthy()`
+  reports either class of failure. `execute_display_list()` provides one
+  checked GE execution scope: it attaches the bridge with RAII, executes the
+  list, detaches even on exceptions, and returns the backend health result.
   Detach the bridge before either referenced object is destroyed.
 - PSP through-mode coordinate conversion for a 480x272 target, frame clear/flush and resize.
 - `select_display_framebuffer(address, stride, format)` selects the exact PSP display target for presentation, resolves canonical guest-address aliases and rejects stride/format mismatches; `clear_display_framebuffer()` restores the bootstrap last-drawn-target fallback. The pinned Yakumo draw-sink interface does not itself expose `sceDisplaySetFrameBuf`, so the HLE/platform layer still needs to call this API.
