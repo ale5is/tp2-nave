@@ -7,7 +7,7 @@ This is a deliberately small native Android diagnostic app for the target class:
 - OpenGL ES 2.0.
 - NativeActivity + EGL + GLESv2; no SDL, Vulkan, Java UI, game assets, or Yakumo runtime.
 
-It creates an EGL ES2 context, clears the display to a dark blue color, and writes the actual GL/EGL renderer, vendor, GLSL version, surface dimensions, and maximum texture size to Android logcat.
+It creates an EGL ES2 context, clears the display to a dark blue color, and writes the actual GL/EGL renderer, vendor, GLSL version, surface dimensions, maximum texture size, and extension list to Android logcat. It also runs small runtime checks for vertex/fragment shader compile+link, an RGBA texture-backed framebuffer with a 16-bit depth renderbuffer, and a 3x5 non-power-of-two texture upload.
 
 ## Build
 
@@ -33,7 +33,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb logcat -s YakumoGLES2Probe
 ```
 
-The expected visible result is a landscape screen filled with dark blue. The log must report a non-null `GL_VERSION`, `GL_RENDERER`, `GL_VENDOR`, and `GL_SHADING_LANGUAGE_VERSION`.
+The expected visible result is a landscape screen filled with dark blue. The log must report non-null `GL_VERSION`, `GL_RENDERER`, `GL_VENDOR`, and `GL_SHADING_LANGUAGE_VERSION`, followed by `TEST shader_compile_link=PASS`, `TEST rgba8_fbo_depth16=PASS`, and `TEST npot_clamp_texture=PASS`. A failure line includes the GL status/error code and should be saved with the device's complete logcat.
 
 ## What a pass proves
 
