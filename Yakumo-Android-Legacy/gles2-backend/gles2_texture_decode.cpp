@@ -100,9 +100,10 @@ bool decode_gles2_texture(
     if (required > texel_bytes || required > std::numeric_limits<std::size_t>::max())
         return false;
 
+    if (t.swizzled && (row_bytes % 16u != 0u || height % 8u != 0u)) return false;
     std::vector<std::uint8_t> linear;
     const std::uint8_t *source = texels;
-    if (t.swizzled && row_bytes % 16u == 0u && height % 8u == 0u) {
+    if (t.swizzled) {
         linear.resize(static_cast<std::size_t>(required));
         const std::uint32_t block_columns = row_bytes / 16u;
         std::size_t offset = 0u;
