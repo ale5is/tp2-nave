@@ -28,6 +28,8 @@ public:
     bool read_back_framebuffer(std::uint32_t address, psprecomp::GuestMemory &memory);
     void begin_frame();
     void end_frame();
+    bool select_display_framebuffer(std::uint32_t address, std::uint32_t stride, std::uint32_t format);
+    void clear_display_framebuffer() noexcept;
 
     [[nodiscard]] bool ready() const noexcept { return program_ != 0; }
     [[nodiscard]] const std::string &last_error() const noexcept { return last_error_; }
@@ -82,6 +84,10 @@ private:
     std::map<std::uint32_t, RenderTarget> render_targets_;
     std::uint32_t last_target_address_{};
     bool has_last_target_{};
+    std::uint32_t display_target_address_{};
+    std::uint32_t display_target_stride_{};
+    std::uint32_t display_target_format_{};
+    bool has_display_target_{};
     std::string last_error_;
 };
 
