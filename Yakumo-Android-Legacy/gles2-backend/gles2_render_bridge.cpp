@@ -54,6 +54,16 @@ void copy_block_transfer(const BlockTransfer &transfer, psprecomp::GuestMemory &
 
     const std::size_t row_size = static_cast<std::size_t>(row_bytes);
     const std::size_t total_size = row_size * static_cast<std::size_t>(transfer.height);
+    for (std::uint32_t row = 0u; row < transfer.height; ++row) {
+        const std::uint64_t source_address = source +
+            static_cast<std::uint64_t>(row) * transfer.source_stride * transfer.bytes_per_pixel;
+        const std::uint64_t destination_address = destination +
+            static_cast<std::uint64_t>(row) * transfer.destination_stride * transfer.bytes_per_pixel;
+        if (!memory.contains(static_cast<std::uint32_t>(source_address), row_size) ||
+            !memory.contains(static_cast<std::uint32_t>(destination_address), row_size))
+            throw std::runtime_error("GE block transfer crosses an invalid guest-memory region");
+    }
+
     std::vector<std::uint8_t> snapshot(total_size);
     for (std::uint32_t row = 0u; row < transfer.height; ++row) {
         const std::uint64_t address = source +
