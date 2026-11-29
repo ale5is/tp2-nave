@@ -105,7 +105,17 @@ static void runGlesCapabilityTests() {
     glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT16, 64, 64);
     glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, depth);
     const GLenum fboStatus = glCheckFramebufferStatus(GL_FRAMEBUFFER);
-    const bool fboOk = fboStatus == GL_FRAMEBUFFER_COMPLETE;
+    bool fboOk = fboStatus == GL_FRAMEBUFFER_COMPLETE;
+    if (fboOk) {
+        glViewport(0, 0, 64, 64);
+        glClearColor(0.25f, 0.5f, 0.75f, 1.0f);
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        GLubyte pixel[4] = {};
+        glReadPixels(32, 32, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel);
+        const GLenum readbackError = glGetError();
+        fboOk = readbackError == GL_NO_ERROR && pixel[0] >= 62 && pixel[0] <= 66 && pixel[1] >= 126 && pixel[1] <= 130 && pixel[2] >= 190 && pixel[2] <= 194 && pixel[3] >= 253;
+        LOGI("TEST fbo_readback=%s rgba=%u,%u,%u,%u error=0x%x", fboOk ? "PASS" : "FAIL", pixel[0], pixel[1], pixel[2], pixel[3], readbackError);
+    }
     LOGI("TEST rgba8_fbo_depth16=%s status=0x%x", fboOk ? "PASS" : "FAIL", fboStatus);
 
     GLubyte npotPixels[3 * 5 * 4] = {};
@@ -250,7 +260,7 @@ void android_main(android_app* app) {
     while (!app->destroyRequested) {
         int events = 0;
         android_poll_source* source = nullptr;
-        const int timeout = engine.ready ? 0 : -1;
+        const int timeout = engine.ready ? 16 : -1;
 
         while (ALooper_pollAll(timeout, nullptr, &events,
                                reinterpret_cast<void**>(&source)) >= 0) {
@@ -264,7 +274,11 @@ void android_main(android_app* app) {
             glViewport(0, 0, engine.width, engine.height);
             glClearColor(0.035f, 0.10f, 0.18f, 1.0f);
             glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-            eglSwapBuffers(engine.display, engine.surface);
+            if (!eglSwapBuffers(engine.display, engine.surface)) {
+                const EGLint error = eglGetError();
+                LOGE("eglSwapBuffers failed: 0x%x; releasing the lost EGL surface", error);
+                shutdownEgl(engine);
+            }
         }
     }
 
