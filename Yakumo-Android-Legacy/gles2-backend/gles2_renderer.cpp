@@ -12,6 +12,8 @@
 namespace mhp3rd::gpu {
 namespace {
 
+constexpr std::uint32_t kGuestSnapshotStride = 64u;
+
 struct GlesVertex {
     GLfloat position[4];
     GLubyte color[4];
@@ -319,6 +321,135 @@ bool Gles2Renderer::bind_render_target(const DrawCall &draw, const psprecomp::Gu
     return glGetError() == GL_NO_ERROR;
 }
 
+bool Gles2Renderer::has_framebuffer_for_address(std::uint32_t address) const noexcept {
+    const std::uint32_t wanted = psprecomp::GuestMemory::canonical(address);
+    for (const auto &[base_address, target] : render_targets_) {
+        if (!target.framebuffer || target.stride < 480u || target.format > 3u) continue;
+        const std::uint32_t bytes_per_pixel = target.format == 3u ? 4u : 2u;
+        const std::uint64_t byte_count =
+            static_cast<std::uint64_t>(target.stride) * 272u * bytes_per_pixel;
+        const std::uint32_t base = psprecomp::GuestMemory::canonical(base_address);
+        if (wanted >= base && static_cast<std::uint64_t>(wanted - base) < byte_count)
+            return true;
+    }
+    return false;
+}
+
+bool Gles2Renderer::read_back_framebuffer(
+    std::uint32_t address, psprecomp::GuestMemory &memory) {
+    const std::uint32_t wanted = psprecomp::GuestMemory::canonical(address);
+    auto selected = render_targets_.end();
+    std::uint32_t selected_base = 0u;
+    for (auto it = render_targets_.begin(); it != render_targets_.end(); ++it) {
+        const RenderTarget &target = it->second;
+        if (!target.framebuffer || target.stride < 480u || target.format > 3u) continue;
+        const std::uint32_t bytes_per_pixel = target.format == 3u ? 4u : 2u;
+        const std::uint64_t byte_count =
+            static_cast<std::uint64_t>(target.stride) * 272u * bytes_per_pixel;
+        const std::uint32_t base = psprecomp::GuestMemory::canonical(it->first);
+        if (wanted >= base && static_cast<std::uint64_t>(wanted - base) < byte_count &&
+            (selected == render_targets_.end() ||
+                target.draw_serial > selected->second.draw_serial)) {
+            selected = it;
+            selected_base = base;
+        }
+    }
+    if (selected == render_targets_.end()) return false;
+
+    RenderTarget &target = selected->second;
+    const std::uint32_t bytes_per_pixel = target.format == 3u ? 4u : 2u;
+    const std::uint64_t target_bytes =
+        static_cast<std::uint64_t>(target.stride) * 272u * bytes_per_pixel;
+    if (target_bytes > 2u * 1024u * 1024u ||
+        !memory.contains(selected->first, static_cast<std::size_t>(target_bytes)) ||
+        width_ == 0u || height_ == 0u || width_ > 4096u || height_ > 4096u) {
+        set_error("Framebuffer readback has an invalid guest-memory range or GLES surface size");
+        return false;
+    }
+
+    const std::size_t source_bytes =
+        static_cast<std::size_t>(width_) * height_ * 4u;
+    std::vector<std::uint8_t> source(source_bytes);
+    GLint previous_framebuffer = 0;
+    GLint previous_pack_alignment = 4;
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &previous_framebuffer);
+    glGetIntegerv(GL_PACK_ALIGNMENT, &previous_pack_alignment);
+    while (glGetError() != GL_NO_ERROR) {}
+    glBindFramebuffer(GL_FRAMEBUFFER, target.framebuffer);
+    glPixelStorei(GL_PACK_ALIGNMENT, 1);
+    glReadPixels(0, 0, static_cast<GLsizei>(width_), static_cast<GLsizei>(height_),
+        GL_RGBA, GL_UNSIGNED_BYTE, source.data());
+    const GLenum read_error = glGetError();
+    glPixelStorei(GL_PACK_ALIGNMENT, previous_pack_alignment);
+    glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(previous_framebuffer));
+    const GLenum restore_error = glGetError();
+    if (read_error != GL_NO_ERROR || restore_error != GL_NO_ERROR) {
+        set_error("glReadPixels failed while reading a PSP framebuffer");
+        return false;
+    }
+
+    const std::size_t output_pixel_bytes = bytes_per_pixel;
+    std::vector<std::uint8_t> output(
+        static_cast<std::size_t>(480u) * 272u * output_pixel_bytes);
+    for (std::uint32_t y = 0u; y < 272u; ++y) {
+        const std::uint32_t source_y = height_ - 1u -
+            std::min<std::uint32_t>(height_ - 1u, (y * height_) / 272u);
+        for (std::uint32_t x = 0u; x < 480u; ++x) {
+            const std::uint32_t source_x =
+                std::min<std::uint32_t>(width_ - 1u, (x * width_) / 480u);
+            const std::size_t source_offset =
+                (static_cast<std::size_t>(source_y) * width_ + source_x) * 4u;
+            const std::uint8_t r = source[source_offset];
+            const std::uint8_t g = source[source_offset + 1u];
+            const std::uint8_t b = source[source_offset + 2u];
+            const std::uint8_t a = source[source_offset + 3u];
+            const std::size_t output_offset =
+                (static_cast<std::size_t>(y) * 480u + x) * output_pixel_bytes;
+            if (target.format == 3u) {
+                output[output_offset] = r;
+                output[output_offset + 1u] = g;
+                output[output_offset + 2u] = b;
+                output[output_offset + 3u] = a;
+            } else {
+                std::uint16_t packed = 0u;
+                if (target.format == 0u) {
+                    packed = static_cast<std::uint16_t>((r >> 3u) |
+                        ((g >> 2u) << 5u) | ((b >> 3u) << 11u));
+                } else if (target.format == 1u) {
+                    packed = static_cast<std::uint16_t>((r >> 3u) |
+                        ((g >> 3u) << 5u) | ((b >> 3u) << 10u) | ((a >> 7u) << 15u));
+                } else {
+                    packed = static_cast<std::uint16_t>((r >> 4u) |
+                        ((g >> 4u) << 4u) | ((b >> 4u) << 8u) | ((a >> 4u) << 12u));
+                }
+                output[output_offset] = static_cast<std::uint8_t>(packed & 0xffu);
+                output[output_offset + 1u] = static_cast<std::uint8_t>(packed >> 8u);
+            }
+        }
+    }
+
+    for (std::uint32_t y = 0u; y < 272u; ++y) {
+        const std::uint64_t row_address = static_cast<std::uint64_t>(selected->first) +
+            static_cast<std::uint64_t>(y) * target.stride * bytes_per_pixel;
+        const std::size_t row_bytes = static_cast<std::size_t>(480u) * bytes_per_pixel;
+        if (row_address > std::numeric_limits<std::uint32_t>::max() ||
+            !memory.contains(static_cast<std::uint32_t>(row_address), row_bytes)) {
+            set_error("Framebuffer readback row crosses an invalid guest-memory region");
+            return false;
+        }
+    }
+    for (std::uint32_t y = 0u; y < 272u; ++y) {
+        const std::uint32_t row_address = selected->first +
+            y * target.stride * bytes_per_pixel;
+        memory.copy_in(row_address, std::span<const std::uint8_t>(output).subspan(
+            static_cast<std::size_t>(y) * 480u * bytes_per_pixel,
+            static_cast<std::size_t>(480u) * bytes_per_pixel));
+    }
+    snapshot_guest_words(target, selected->first, memory);
+    last_error_.clear();
+    return true;
+}
+
 bool Gles2Renderer::snapshot_guest_words(
     RenderTarget &target, std::uint32_t address, const psprecomp::GuestMemory &memory) {
     const std::uint32_t bytes_per_pixel = target.format == 3u ? 4u : 2u;
@@ -326,8 +457,8 @@ bool Gles2Renderer::snapshot_guest_words(
     if (target.stride < 480u || byte_count > 2u * 1024u * 1024u ||
         !memory.contains(address, static_cast<std::size_t>(byte_count))) return false;
     target.guest_words.clear();
-    target.guest_words.reserve(static_cast<std::size_t>((byte_count + 255u) / 256u));
-    for (std::uint32_t offset = 0u; offset + 4u <= byte_count; offset += 256u)
+    target.guest_words.reserve(static_cast<std::size_t>((byte_count + kGuestSnapshotStride - 1u) / kGuestSnapshotStride));
+    for (std::uint32_t offset = 0u; offset + 4u <= byte_count; offset += kGuestSnapshotStride)
         target.guest_words.push_back(memory.load32(address + offset));
     target.guest_words_valid = !target.guest_words.empty();
     return target.guest_words_valid;
@@ -375,7 +506,7 @@ GLuint Gles2Renderer::framebuffer_texture_for(
         (static_cast<std::uint64_t>(draw.texture.height - 1u) * draw.texture.buffer_width +
             draw.texture.width) * bytes_per_pixel;
     for (std::size_t i = 0; i < best->guest_words.size(); ++i) {
-        const std::uint64_t word_address = static_cast<std::uint64_t>(best_base) + i * 256u;
+        const std::uint64_t word_address = static_cast<std::uint64_t>(best_base) + i * kGuestSnapshotStride;
         if (word_address + 4u <= texture_address || word_address >= texture_end) continue;
         if (word_address > 0xFFFFFFFFu || !memory.contains(static_cast<std::uint32_t>(word_address), 4u) ||
             memory.load32(static_cast<std::uint32_t>(word_address)) != best->guest_words[i])
@@ -666,8 +797,12 @@ bool Gles2Renderer::submit_impl(const DrawCall &draw, bool textured) {
 
 
 bool Gles2Renderer::submit(const DrawCall &draw, const psprecomp::GuestMemory &memory) {
-    if (!draw.texture.enabled || draw.clear_mode) return submit_impl(draw, false);
-    if (!ready() || !draw.texture.width || !draw.texture.height) return false;
+    if (!ready()) return false;
+    if (!draw.texture.enabled || draw.clear_mode) {
+        if (!bind_render_target(draw, &memory)) return false;
+        return submit_impl(draw, false);
+    }
+    if (!draw.texture.width || !draw.texture.height) return false;
     if (!bind_render_target(draw, &memory)) return false;
     framebuffer_sample_uv_transform_valid_ = false;
     framebuffer_sample_texture_ = framebuffer_texture_for(draw, memory);
