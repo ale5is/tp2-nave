@@ -132,3 +132,33 @@ does not certify any of those runtime properties.
 Implementado en este repositorio: backend GLES2 parcial, decoder de texturas lineales y DXT1/3/5, pruebas sintéticas DXT, bridge GE, selección de framebuffer, readback/transferencias, guard RAII y método `execute_display_list` que informa fallos del backend. El APK de diagnóstico comprueba EGL/GLES2.
 
 Pendiente: integración del bridge en el HLE upstream, ciclo de vida EGL dentro de la aplicación Yakumo, reemplazo de la dependencia Vulkan/UI, port completo de dependencias y validación real en el Philips. El APK actual sigue siendo una sonda, no el juego.
+
+## 10. Resultado real de CI y sonda EGL/GLES2 (2026-11-29)
+
+La ejecución de GitHub Actions #117 terminó en **success** sobre el commit
+`e7e9991c46ad766fabff0133991e1bb30043d5c3`. Sus pasos confirmados:
+validación de shaders GLSL, pruebas host del decoder PSP, instalación del
+toolchain Android, compilación cruzada del backend GLES2 para
+`armeabi-v7a` / API 22, Gradle y empaquetado del APK de diagnóstico.
+
+La sonda está separada del juego y usa NativeActivity + EGL + GLES2. El APK
+contiene `lib/armeabi-v7a/libyakumo_gles2_probe.so`; crea contexto ES2,
+compila y enlaza shaders, prueba FBO RGBA8 con depth16 y readback, y sube una
+textura NPOT de 3x5. La pantalla azul oscura es el clear color intencional de
+la sonda, no una escena del juego. Los resultados funcionales se leen en
+logcat con el tag `YakumoGLES2Probe`.
+
+Artefacto CI: `yakumo-gles2-probe-armeabi-v7a-api22`, ejecución
+https://github.com/ale5is/tp2-nave/actions/runs/46216965147
+
+**Qué demuestra:** el backend GLES2 standalone y una aplicación Android
+nativa mínima compilan y empaquetan para la ABI/API objetivo.
+
+**Qué no demuestra:** que el APK haya sido ejecutado en el Philips; que el
+driver Mali-450 pase los tests de FBO/NPOT/shader; ni que Yakumo arranque.
+Todavía no hay integración del bridge en `hle_media.cpp`, ni ciclo EGL
+dentro del runtime Yakumo, ni sustitución completa de Vulkan/SDL/UI/audio/video.
+
+La siguiente aceptación es ejecutar la sonda en el MT5861 y recoger
+`YakumoGLES2Probe` logcat; después, integrar el ciclo EGL y HLE antes de
+generar un APK del juego. No se debe presentar la sonda como un port jugable.
