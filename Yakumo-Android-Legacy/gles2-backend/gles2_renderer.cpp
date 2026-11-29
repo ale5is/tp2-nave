@@ -711,6 +711,9 @@ bool Gles2Renderer::submit_impl(const DrawCall &draw, bool textured) {
         input_vertices = &expanded_sprites;
     }
 
+    float fog_view_world[16]{};
+    if (!draw.through) multiply(draw.view.data(), draw.world.data(), fog_view_world);
+
     std::vector<GlesVertex> vertices;
     vertices.reserve(input_vertices->size());
     for (const Vertex &source : *input_vertices) {
@@ -734,7 +737,7 @@ bool Gles2Renderer::submit_impl(const DrawCall &draw, bool textured) {
             float view_position[4]{};
             for (int row = 0; row < 4; ++row) {
                 for (int column = 0; column < 4; ++column)
-                    view_position[row] += view_world[column * 4 + row] * source.position[column];
+                    view_position[row] += fog_view_world[column * 4 + row] * source.position[column];
             }
             vertex.fog_depth = std::abs(view_position[2]);
         }
