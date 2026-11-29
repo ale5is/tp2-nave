@@ -33,6 +33,98 @@ static void shutdownEgl(Engine& engine) {
     engine.context = EGL_NO_CONTEXT;
 }
 
+static bool compileShader(GLenum type, const char* source, GLuint& shader) {
+    shader = glCreateShader(type);
+    if (!shader) return false;
+    glShaderSource(shader, 1, &source, nullptr);
+    glCompileShader(shader);
+    GLint compiled = GL_FALSE;
+    glGetShaderiv(shader, GL_COMPILE_STATUS, &compiled);
+    if (compiled != GL_TRUE) {
+        GLint length = 0;
+        glGetShaderiv(shader, GL_INFO_LOG_LENGTH, &length);
+        char log[1024] = {};
+        if (length > 1) glGetShaderInfoLog(shader, sizeof(log), nullptr, log);
+        LOGE("Shader compile failed (type=0x%x): %s", type, log);
+        glDeleteShader(shader);
+        shader = 0;
+        return false;
+    }
+    return true;
+}
+
+static void runGlesCapabilityTests() {
+    const char* extensions = reinterpret_cast<const char*>(glGetString(GL_EXTENSIONS));
+    LOGI("GL_EXTENSIONS=%s", extensions ? extensions : "(null)");
+
+    const char* vertexSource =
+        "attribute vec2 aPosition; void main(){ gl_Position=vec4(aPosition,0.0,1.0); }";
+    const char* fragmentSource =
+        "precision mediump float; void main(){ gl_FragColor=vec4(1.0,0.5,0.25,1.0); }";
+    GLuint vertex = 0;
+    GLuint fragment = 0;
+    bool shadersOk = compileShader(GL_VERTEX_SHADER, vertexSource, vertex) &&
+                     compileShader(GL_FRAGMENT_SHADER, fragmentSource, fragment);
+    GLuint program = 0;
+    if (shadersOk) {
+        program = glCreateProgram();
+        glAttachShader(program, vertex);
+        glAttachShader(program, fragment);
+        glBindAttribLocation(program, 0, "aPosition");
+        glLinkProgram(program);
+        GLint linked = GL_FALSE;
+        glGetProgramiv(program, GL_LINK_STATUS, &linked);
+        shadersOk = linked == GL_TRUE;
+        if (!shadersOk) {
+            char log[1024] = {};
+            glGetProgramInfoLog(program, sizeof(log), nullptr, log);
+            LOGE("Program link failed: %s", log);
+        }
+    }
+    LOGI("TEST shader_compile_link=%s", shadersOk ? "PASS" : "FAIL");
+    if (program) glDeleteProgram(program);
+    if (vertex) glDeleteShader(vertex);
+    if (fragment) glDeleteShader(fragment);
+
+    GLuint texture = 0;
+    GLuint framebuffer = 0;
+    GLuint depth = 0;
+    glGenTextures(1, &texture);
+    glBindTexture(GL_TEXTURE_2D, texture);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 64, 64, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+
+    glGenFramebuffers(1, &framebuffer);
+    glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
+    glGenRenderbuffers(1, &depth);
+    glBindRenderbuffer(GL_RENDERBUFFER, depth);
+    glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT16, 64, 64);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, depth);
+    const GLenum fboStatus = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+    const bool fboOk = fboStatus == GL_FRAMEBUFFER_COMPLETE;
+    LOGI("TEST rgba8_fbo_depth16=%s status=0x%x", fboOk ? "PASS" : "FAIL", fboStatus);
+
+    const GLubyte npotPixel[4] = {255, 128, 64, 255};
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glBindTexture(GL_TEXTURE_2D, texture);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 3, 5, 0, GL_RGBA, GL_UNSIGNED_BYTE, npotPixel);
+    const GLenum npotError = glGetError();
+    const bool npotOk = npotError == GL_NO_ERROR;
+    LOGI("TEST npot_clamp_texture=%s error=0x%x", npotOk ? "PASS" : "FAIL", npotError);
+
+    glDeleteRenderbuffers(1, &depth);
+    glDeleteFramebuffers(1, &framebuffer);
+    glDeleteTextures(1, &texture);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glBindRenderbuffer(GL_RENDERBUFFER, 0);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    while (glGetError() != GL_NO_ERROR) {}
+}
+
 static bool initializeEgl(Engine& engine) {
     const EGLint configAttributes[] = {
         EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT,
@@ -111,6 +203,7 @@ static bool initializeEgl(Engine& engine) {
     GLint maxTextureSize = 0;
     glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maxTextureSize);
     LOGI("GL_MAX_TEXTURE_SIZE=%d", maxTextureSize);
+    runGlesCapabilityTests();
 
     engine.ready = true;
     return true;
