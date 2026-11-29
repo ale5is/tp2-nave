@@ -108,10 +108,16 @@ static void runGlesCapabilityTests() {
     const bool fboOk = fboStatus == GL_FRAMEBUFFER_COMPLETE;
     LOGI("TEST rgba8_fbo_depth16=%s status=0x%x", fboOk ? "PASS" : "FAIL", fboStatus);
 
-    const GLubyte npotPixel[4] = {255, 128, 64, 255};
+    GLubyte npotPixels[3 * 5 * 4] = {};
+    for (int i = 0; i < 3 * 5; ++i) {
+        npotPixels[i * 4] = 255;
+        npotPixels[i * 4 + 1] = 128;
+        npotPixels[i * 4 + 2] = 64;
+        npotPixels[i * 4 + 3] = 255;
+    }
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glBindTexture(GL_TEXTURE_2D, texture);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 3, 5, 0, GL_RGBA, GL_UNSIGNED_BYTE, npotPixel);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 3, 5, 0, GL_RGBA, GL_UNSIGNED_BYTE, npotPixels);
     const GLenum npotError = glGetError();
     const bool npotOk = npotError == GL_NO_ERROR;
     LOGI("TEST npot_clamp_texture=%s error=0x%x", npotOk ? "PASS" : "FAIL", npotError);
