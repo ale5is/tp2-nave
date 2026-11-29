@@ -1,32 +1,32 @@
 # GLES2 backend prototype
 
-This directory contains the first backend implementation against Yakumo's existing
-`mhp3rd::gpu::DrawCall` interface.
+This directory contains a separate GLES2 backend against Yakumo's existing
+`mhp3rd::gpu::DrawCall` and `GeState` interfaces.
 
-## Implemented in this checkpoint
+## Implemented
 
 - GLES2 shader compile/link with driver logs on failure.
-- Streaming vertex and index buffers (no persistent large allocations).
-- CPU-decoded vertices only; raw GPU-decode draws are rejected explicitly.
-- PSP sprite pairs are expanded to two triangles with the GE's second-vertex flat attributes.
-- Standalone CPU texture decoder for 5650/5551/4444/8888 and CLUT4/8/16/32, including PSP swizzle layout where block-aligned.
-- Bounds checks for source payloads and palette accesses; DXT formats fail explicitly instead of being decoded incorrectly.
-- PSP through-mode coordinate conversion for a 480x272 target.
-- Object-space MVP transform using the existing world/view/projection matrices.
-- Vertex colour, indexed and non-indexed primitive submission.
-- Basic depth-test/write and culling state.
-- Surface resize and frame clear/flush.
+- Streaming vertex and index buffers; raw GPU-decode draws are rejected explicitly.
+- PSP sprite pairs expanded to two triangles with GE flat-attribute semantics.
+- CPU texture decoding for RGBA5650/5551/4444/8888 and CLUT4/8/16/32.
+- Block-aligned PSP swizzle deswizzling and bounds-checked guest-memory snapshots.
+- GLES2 texture upload with a last-texture upload cache, UV scale/offset and texture functions (modulate, decal, blend, replace, add).
+- Alpha test with PSP comparison functions and reference mask.
+- Basic PSP depth compare/write, culling and blend factors/equations.
+- `Gles2RenderBridge` installs a `GeState` draw sink and submits draws against a
+  `GuestMemory` reference. Detach it before either referenced object is destroyed.
+- PSP through-mode coordinate conversion for a 480x272 target, frame clear/flush and resize.
 
-## Deliberate limitations
+## Remaining work
 
-This is not yet wired into the upstream renderer or Android app. It does not
-implement texture upload/sampling, PSP blend equations, alpha test, fog,
-lighting, sprites expansion, framebuffer aliases/readback, GE block transfers,
-movie upload, UI/ImGui or SDL event/input handling. Draws using raw vertex data
-
+This is a backend seam and prototype, not a complete Android Yakumo port. It is
+not yet installed into the upstream Android application/runtime. It does not
+yet implement GE framebuffer aliasing/readback, GE block transfers, fog,
+lighting, exact separate fixed-colour blend behavior, movie upload, UI/ImGui,
+SDL event/input lifecycle or full raw-vertex GPU decode. DXT texture formats
+are rejected rather than misread.
 
 The caller must create and make a GLES2 EGL context current before
-`initialize()`, and must call `shutdown()` while that context is current.
-The implementation uses only GLES2 API calls and is intended for the Android
-API 22 / ARMv7 target; actual NDK compilation and device validation remain
-separate acceptance steps.
+`initialize()`, and call `shutdown()` while that context is current. The
+target is Android API 22 / ARMv7. CI compilation and physical Philips TV runtime
+validation are separate acceptance steps.
