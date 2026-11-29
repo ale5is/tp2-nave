@@ -98,10 +98,12 @@ default framebuffer; it does not own SDL event pumping or EGL swap.
 
 Upstream `present_frame` also supports framebuffers in main RAM (not EDRAM),
 including CPU-produced movie frames, by calling Vulkan `upload_frame()`.
-The GLES2 backend does not yet implement that upload path. For the first
-integration, detect and log this case rather than showing stale pixels.
-Movie playback remains unsupported until a guest-memory-to-GLES upload method
-is implemented.
+The GLES2 backend now exposes `end_frame(&rt.memory())`: it validates the
+selected main-RAM range, decodes PSP 5650/5551/4444/8888 pixels using the
+guest stride, uploads a dedicated GLES2 texture and presents it. It refuses
+to use this fallback for a missing EDRAM render target, avoiding stale RAM.
+The HLE still must call this overload at the display flip before movie frames
+are integrated end-to-end.
 
 ## Integration checklist
 
@@ -110,7 +112,8 @@ is implemented.
 - [ ] HLE `sceDisplaySetFrameBuf` forwards address, stride and format.
 - [ ] GE draw and transfer sinks are attached only while Runtime/GeState are alive.
 - [ ] GLES2 `end_frame()` runs at the guest display flip, followed by EGL swap.
-- [ ] Main-RAM/movie framebuffer upload is implemented or explicitly disabled.
+- [x] Backend main-RAM framebuffer conversion/upload is implemented.
+- [ ] HLE routes the display flip through `end_frame(&rt.memory())`.
 - [ ] Vulkan-only photo replay, ImGui and UI paths are not called by the GLES2 build.
 
 No game-ready APK or Philips MT5861 runtime compatibility is claimed by this
