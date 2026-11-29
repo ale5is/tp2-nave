@@ -66,3 +66,21 @@ A viable legacy port needs at least:
 ## Current status
 
 This commit establishes the upstream source pin and records verified incompatibilities. It does **not** yet contain a GLES2 implementation, an ARMv7 build, or a working APK. Do not label an APK as compatible until it has been installed and tested on the Philips QM152E.
+
+## Android packaging constraints discovered in the pinned upstream revision
+
+The pinned Yakumo Android package is not a usable starting APK for this TV:
+its manifest requires Vulkan 1.1, `build_apk.sh` hardcodes
+`arm64-v8a` and `min_sdk=29`, and `release_android.sh` checks for
+`arm64-v8a` / Android 10. These are packaging and native-build constraints,
+not a limitation of SDL3 itself: SDL3's Android documentation lists API 21
+(Android 5.0) as its minimum supported API. The TV's API 22 is therefore
+within SDL3's stated platform floor, but the complete Yakumo binary still
+needs an ARMv7/API22 build and a GLES2-only renderer configuration. Removing
+the manifest Vulkan requirement alone would not make the current Vulkan
+runtime work.
+
+References:
+- SDL3 Android minimum API: https://github.com/libsdl-org/SDL/blob/main/docs/README-android.md
+- Pinned upstream packaging files: `profiles/mhp3rd/packaging/android/AndroidManifest.xml`,
+  `build_apk.sh`, and `scripts/release_android.sh`.
