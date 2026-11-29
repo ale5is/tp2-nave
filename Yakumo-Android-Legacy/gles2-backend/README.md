@@ -10,7 +10,6 @@ This directory contains a separate GLES2 backend against Yakumo's existing
 - PSP sprite pairs expanded to two triangles with GE flat-attribute semantics.
 - PSP-native DXT1/3/5 block decoding, including index-first color blocks, DXT1 transparent mode, DXT3 explicit alpha and DXT5 interpolated alpha. DXT5's PSP alpha byte ordering follows the independent psprecomp reference implementation and still needs comparison with an MHP3rd-captured texture. DXT follows the PSP's independent 4x4 block-row layout; the GE swizzle flag does not reorder its blocks.
 - CPU texture decoding for RGBA5650/5551/4444/8888 and CLUT4/8/16/32.
-- PSP-native DXT1/3/5 block decoding, including index-first color blocks, DXT1 transparent mode, DXT3 explicit alpha and DXT5 interpolated alpha. Swizzled DXT remains rejected until its layout is established.
 - Block-aligned PSP swizzle deswizzling and bounds-checked guest-memory snapshots.
 - GLES2 texture upload with a last-texture upload cache, UV scale/offset and texture functions (modulate, decal, blend, replace, add).
 - Alpha test with PSP comparison functions and reference mask.
@@ -51,3 +50,13 @@ The caller must create and make a GLES2 EGL context current before
 `initialize()`, and call `shutdown()` while that context is current. The
 target is Android API 22 / ARMv7. CI compilation and physical Philips TV runtime
 validation are separate acceptance steps.
+
+## Android API 22 diagnostic APK
+
+The separate `android-gles2-probe` app now builds successfully in CI for
+`armeabi-v7a` / API 22. It creates an EGL ES2 context and tests shader
+compile/link, RGBA8 + depth16 FBO rendering/readback, and a 3x5 NPOT texture.
+The successful build is a diagnostic probe only: it contains no Yakumo runtime,
+SDL, Vulkan replacement, game code or assets. Its expected blue screen is an
+intentional clear color; the meaningful results are the `YakumoGLES2Probe`
+logcat lines. The APK has not yet been run on the Philips MT5861.
