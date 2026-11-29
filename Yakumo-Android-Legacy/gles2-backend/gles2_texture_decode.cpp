@@ -110,7 +110,7 @@ std::uint32_t decode_dxt_alpha(const std::uint8_t *block, std::uint32_t texel, T
 bool decode_dxt_texture(
     const TextureState &t, const std::uint8_t *texels, std::size_t texel_bytes,
     std::vector<std::uint32_t> &rgba) {
-    if (t.swizzled) return false;
+    // PSP DXT uses its own 4x4 block-row layout; the GE swizzle flag does not reorder these blocks.
     const std::uint32_t width = t.width;
     const std::uint32_t height = t.height;
     const std::uint32_t buffer_width = std::max<std::uint32_t>(t.buffer_width, width);
