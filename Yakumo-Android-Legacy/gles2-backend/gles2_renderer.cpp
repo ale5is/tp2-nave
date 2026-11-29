@@ -24,7 +24,8 @@ constexpr char kVertexShader[] =
     "uniform mat4 u_mvp;\n"
     "varying vec4 v_color;\n"
     "varying vec2 v_texcoord;\n"
-    "void main(){ gl_Position=u_mvp*a_position; v_color=a_color; v_texcoord=a_texcoord; }\n";
+    "uniform vec4 u_uv_transform;\n"
+    "void main(){ gl_Position=u_mvp*a_position; v_color=a_color; v_texcoord=a_texcoord*u_uv_transform.xy+u_uv_transform.zw; }\n";
 
 constexpr char kFragmentShader[] =
     "precision mediump float;\n"
@@ -32,7 +33,9 @@ constexpr char kFragmentShader[] =
     "varying vec2 v_texcoord;\n"
     "uniform sampler2D u_texture;\n"
     "uniform int u_texture_enabled;\n"
-    "void main(){ vec4 c=v_color; if(u_texture_enabled!=0) c*=texture2D(u_texture,v_texcoord); gl_FragColor=c; }\n";
+    "uniform int u_texture_function;\n"
+    "uniform int u_texture_alpha;\n"
+    "void main(){ vec4 c=v_color; if(u_texture_enabled!=0){ vec4 t=texture2D(u_texture,v_texcoord); if(u_texture_alpha==0)t.a=1.0; if(u_texture_function==0)c*=t; else if(u_texture_function==1)c=vec4(mix(c.rgb,t.rgb,t.a),c.a); else if(u_texture_function==2)c=vec4(mix(c.rgb,t.rgb,t.rgb),c.a*t.a); else if(u_texture_function==4)c=vec4(min(c.rgb+t.rgb,vec3(1.0)),c.a*t.a); else c=t; } gl_FragColor=c; }\n";
 
 bool compile_shader(GLuint shader, const char *source, std::string &error) {
     glShaderSource(shader, 1, &source, nullptr);
@@ -115,7 +118,10 @@ bool Gles2Renderer::create_program(std::string &error) {
     mvp_ = glGetUniformLocation(program_, "u_mvp");
     sampler_ = glGetUniformLocation(program_, "u_texture");
     texture_enabled_ = glGetUniformLocation(program_, "u_texture_enabled");
-    return mvp_ >= 0 && sampler_ >= 0 && texture_enabled_ >= 0;
+    uv_transform_ = glGetUniformLocation(program_, "u_uv_transform");
+    texture_function_ = glGetUniformLocation(program_, "u_texture_function");
+    texture_alpha_ = glGetUniformLocation(program_, "u_texture_alpha");
+    return mvp_ >= 0 && sampler_ >= 0 && texture_enabled_ >= 0 && uv_transform_ >= 0 && texture_function_ >= 0 && texture_alpha_ >= 0;
 }
 
 bool Gles2Renderer::initialize(std::uint32_t width, std::uint32_t height, std::string &error) {
@@ -269,11 +275,14 @@ bool Gles2Renderer::submit_impl(const DrawCall &draw, bool textured) {
 
     glUniform1i(sampler_, 0);
     glUniform1i(texture_enabled_, textured ? 1 : 0);
+    glUniform4f(uv_transform_, draw.texture.scale_u, draw.texture.scale_v, draw.texture.offset_u, draw.texture.offset_v);
+    glUniform1i(texture_function_, static_cast<GLint>(draw.texture.function));
+    glUniform1i(texture_alpha_, draw.texture.alpha_from_texture ? 1 : 0);
     if (textured) { glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, texture_); }
-    if (draw.depth.test_enabled) glEnable(GL_DEPTH_TEST);
+    if (draw.depth.test_enabled && !draw.through) glEnable(GL_DEPTH_TEST);
     else glDisable(GL_DEPTH_TEST);
     glDepthMask(draw.depth.write_enabled ? GL_TRUE : GL_FALSE);
-    if (draw.culling_enabled) {
+    if (draw.culling_enabled && !draw.through && draw.primitive != PrimitiveType::Sprites) {
         glEnable(GL_CULL_FACE);
         glFrontFace(draw.cull_clockwise ? GL_CW : GL_CCW);
     } else {
@@ -335,9 +344,6 @@ bool Gles2Renderer::submit(const DrawCall &draw, const psprecomp::GuestMemory &m
         memory.copy_out(draw.texture.clut_address, std::span<std::uint8_t>(clut));
     }
 
-    std::vector<std::uint32_t> pixels;
-    if (!decode_gles2_texture(draw.texture, texels.data(), texels.size(),
-            clut.empty() ? nullptr : clut.data(), clut.size(), pixels)) return false;
     std::uint64_t key = 1469598103934665603ull;
     const auto mix = [&key](std::uint64_t value) { key ^= value; key *= 1099511628211ull; };
     mix(draw.texture.address); mix(draw.texture.clut_address);
@@ -351,6 +357,9 @@ bool Gles2Renderer::submit(const DrawCall &draw, const psprecomp::GuestMemory &m
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, texture_);
     if (!texture_key_valid_ || key != texture_key_) {
+        std::vector<std::uint32_t> pixels;
+        if (!decode_gles2_texture(draw.texture, texels.data(), texels.size(),
+                clut.empty() ? nullptr : clut.data(), clut.size(), pixels)) return false;
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER,
             draw.texture.min_filter == 1u || draw.texture.min_filter == 3u ? GL_LINEAR : GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER,
