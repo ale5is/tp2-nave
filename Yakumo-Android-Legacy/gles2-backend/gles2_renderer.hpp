@@ -36,12 +36,16 @@ private:
         GLuint framebuffer{};
         GLuint color_texture{};
         GLuint depth_buffer{};
+        GLuint sample_texture{};
+        std::uint64_t draw_serial{};
+        std::uint64_t sample_serial{};
         std::uint32_t stride{512};
         std::uint32_t format{3};
     };
     bool bind_render_target(const mhp3rd::gpu::DrawCall &draw);
     void destroy_render_targets();
     void present_render_target();
+    GLuint framebuffer_texture_for(const DrawCall &draw);
     void set_error(const char *operation);
 
     GLuint program_{};
@@ -61,6 +65,7 @@ private:
     GLuint vertex_buffer_{};
     GLuint index_buffer_{};
     GLuint texture_{};
+    GLuint framebuffer_sample_texture_{};
     std::uint64_t texture_key_{};
     bool texture_key_valid_{};
     std::uint32_t width_{480};
