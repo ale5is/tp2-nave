@@ -157,7 +157,9 @@ void Gles2Renderer::end_frame() {
     glFlush();
 }
 
-bool Gles2Renderer::submit(const DrawCall &draw) {
+bool Gles2Renderer::submit(const DrawCall &draw) { return submit_impl(draw, false); }
+
+bool Gles2Renderer::submit_impl(const DrawCall &draw, bool textured) {
     if (!ready() || draw.vertices.empty() || draw.vertices.size() > 65535u || draw.raw_vertices)
         return false;
 
