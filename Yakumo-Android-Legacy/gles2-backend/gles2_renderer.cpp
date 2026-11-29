@@ -325,20 +325,29 @@ bool Gles2Renderer::submit_impl(const DrawCall &draw, bool textured) {
         reinterpret_cast<const void *>(offsetof(GlesVertex, texcoord)));
 
     glUniform1i(sampler_, 0);
-    glUniform1i(texture_enabled_, textured ? 1 : 0);
+    glUniform1i(texture_enabled_, textured && !draw.clear_mode ? 1 : 0);
     glUniform4f(uv_transform_, draw.texture.scale_u, draw.texture.scale_v, draw.texture.offset_u, draw.texture.offset_v);
     glUniform1i(texture_function_, static_cast<GLint>(draw.texture.function));
     glUniform1i(texture_alpha_, draw.texture.alpha_from_texture ? 1 : 0);
-    glUniform1i(alpha_test_enabled_, draw.alpha_test.enabled ? 1 : 0);
+    glUniform1i(alpha_test_enabled_, draw.alpha_test.enabled && !draw.clear_mode ? 1 : 0);
     glUniform1i(alpha_test_function_, static_cast<GLint>(draw.alpha_test.function));
     glUniform1i(alpha_test_reference_, static_cast<GLint>(draw.alpha_test.reference & 0xffu));
     glUniform1i(alpha_test_mask_, static_cast<GLint>(draw.alpha_test.mask & 0xffu));
     if (textured) { glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, texture_); }
-    if (draw.depth.test_enabled && !draw.through) glEnable(GL_DEPTH_TEST);
-    else glDisable(GL_DEPTH_TEST);
-    glDepthMask(draw.depth.write_enabled ? GL_TRUE : GL_FALSE);
-    glDepthFunc(compare_function(draw.depth.function));
-    if (draw.blend.enabled) {
+    if (draw.clear_mode) {
+        glEnable(GL_DEPTH_TEST);
+        glDepthMask((draw.clear_flags & 4u) != 0u ? GL_TRUE : GL_FALSE);
+        glDepthFunc(GL_ALWAYS);
+        glColorMask((draw.clear_flags & 1u) != 0u, (draw.clear_flags & 1u) != 0u,
+            (draw.clear_flags & 1u) != 0u, (draw.clear_flags & 2u) != 0u);
+    } else {
+        if (draw.depth.test_enabled && !draw.through) glEnable(GL_DEPTH_TEST);
+        else glDisable(GL_DEPTH_TEST);
+        glDepthMask(draw.depth.write_enabled ? GL_TRUE : GL_FALSE);
+        glDepthFunc(compare_function(draw.depth.function));
+        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    }
+    if (draw.blend.enabled && !draw.clear_mode) {
         glEnable(GL_BLEND);
         glBlendColor(static_cast<GLfloat>(draw.blend.fixed_source & 0xffu) / 255.0f,
             static_cast<GLfloat>((draw.blend.fixed_source >> 8u) & 0xffu) / 255.0f,
@@ -411,7 +420,7 @@ bool Gles2Renderer::submit_impl(const DrawCall &draw, bool textured) {
 
 
 bool Gles2Renderer::submit(const DrawCall &draw, const psprecomp::GuestMemory &memory) {
-    if (!draw.texture.enabled) return submit(draw);
+    if (!draw.texture.enabled || draw.clear_mode) return submit_impl(draw, false);
     if (!ready() || !draw.texture.width || !draw.texture.height) return false;
     std::uint32_t bits = 0u;
     switch (draw.texture.format) {
