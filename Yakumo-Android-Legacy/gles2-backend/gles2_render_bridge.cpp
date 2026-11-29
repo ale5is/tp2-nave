@@ -118,6 +118,13 @@ void Gles2RenderBridge::attach(GeState &ge, psprecomp::GuestMemory &memory) {
     });
 }
 
+bool Gles2RenderBridge::execute_display_list(GeState &ge, psprecomp::GuestMemory &memory,
+    std::uint32_t pc, std::uint32_t stall, std::uint32_t &next_pc, bool &finished) {
+    auto attachment = scoped_attach(ge, memory);
+    next_pc = ge.execute(memory, pc, stall, finished);
+    return healthy();
+}
+
 void Gles2RenderBridge::detach() {
     if (ge_) {
         ge_->set_draw_sink({});
