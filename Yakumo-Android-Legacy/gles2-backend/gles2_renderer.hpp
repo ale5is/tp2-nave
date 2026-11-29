@@ -27,7 +27,7 @@ public:
     [[nodiscard]] bool has_framebuffer_for_address(std::uint32_t address) const noexcept;
     bool read_back_framebuffer(std::uint32_t address, psprecomp::GuestMemory &memory);
     void begin_frame();
-    void end_frame();
+    void end_frame(const psprecomp::GuestMemory *memory = nullptr);
     bool select_display_framebuffer(std::uint32_t address, std::uint32_t stride, std::uint32_t format);
     void clear_display_framebuffer() noexcept;
 
@@ -52,7 +52,7 @@ private:
     };
     bool bind_render_target(const mhp3rd::gpu::DrawCall &draw, const psprecomp::GuestMemory *memory = nullptr);
     void destroy_render_targets();
-    void present_render_target();
+    void present_render_target(const psprecomp::GuestMemory *memory);
     GLuint framebuffer_texture_for(const DrawCall &draw, const psprecomp::GuestMemory &memory);
     bool snapshot_guest_words(RenderTarget &target, std::uint32_t address, const psprecomp::GuestMemory &memory);
     void set_error(const char *operation);
@@ -93,6 +93,7 @@ private:
     GLuint vertex_buffer_{};
     GLuint index_buffer_{};
     GLuint texture_{};
+    GLuint display_texture_{};
     GLuint framebuffer_sample_texture_{};
     GLfloat framebuffer_sample_uv_transform_[4]{};
     bool framebuffer_sample_uv_transform_valid_{};
