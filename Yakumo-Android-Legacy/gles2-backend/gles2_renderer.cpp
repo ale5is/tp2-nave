@@ -638,6 +638,9 @@ void Gles2Renderer::present_render_target() {
     glUniform1i(sampler_, 0);
     glUniform1i(texture_enabled_, 1);
     glUniform4f(uv_transform_, 1.0f, 1.0f, 0.0f, 0.0f);
+    glUniform1i(fog_enabled_, 0);
+    glDisableVertexAttribArray(3);
+    glVertexAttrib1f(3, 0.0f);
     glUniform1i(texture_function_, 3);
     glUniform1i(texture_alpha_, 1);
     glUniform1i(alpha_test_enabled_, 0);
@@ -781,7 +784,7 @@ bool Gles2Renderer::submit_impl(const DrawCall &draw, bool textured) {
     glUniform1i(alpha_test_function_, static_cast<GLint>(draw.alpha_test.function));
     glUniform1i(alpha_test_reference_, static_cast<GLint>(draw.alpha_test.reference & 0xffu));
     glUniform1i(alpha_test_mask_, static_cast<GLint>(draw.alpha_test.mask & 0xffu));
-    glUniform1i(fog_enabled_, draw.fog.enabled && !draw.through && !draw.clear_mode ? 1 : 0);
+    glUniform1i(fog_enabled_, draw.fog.enabled && draw.fog.scale != 0.0f && !draw.through && !draw.clear_mode ? 1 : 0);
     glUniform1f(fog_end_, draw.fog.end);
     glUniform1f(fog_scale_, draw.fog.scale);
     const std::uint32_t fog_rgba = draw.fog.color;
