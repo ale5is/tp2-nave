@@ -1,6 +1,60 @@
 #include "gles2_render_bridge.hpp"
 
+#include <algorithm>
+#include <exception>
+#include <limits>
+#include <vector>
+
 namespace mhp3rd::gpu {
+namespace {
+
+constexpr std::uint64_t kMaxTransferBytes = 16u * 1024u * 1024u;
+
+bool transfer_extent(std::uint32_t base, std::uint32_t stride, std::uint32_t x,
+    std::uint32_t y, std::uint32_t width, std::uint32_t height, std::uint32_t bytes_per_pixel,
+    std::uint64_t &row_bytes, std::uint64_t &first_address) noexcept {
+    if (width == 0u || height == 0u || bytes_per_pixel == 0u || bytes_per_pixel > 4u || stride == 0u)
+        return false;
+    row_bytes = static_cast<std::uint64_t>(width) * bytes_per_pixel;
+    const std::uint64_t row_start = (static_cast<std::uint64_t>(y) * stride + x) * bytes_per_pixel;
+    first_address = static_cast<std::uint64_t>(base) + row_start;
+    const std::uint64_t last_row = static_cast<std::uint64_t>(height - 1u) * stride * bytes_per_pixel;
+    return row_bytes <= kMaxTransferBytes &&
+        row_bytes * height <= kMaxTransferBytes &&
+        first_address <= std::numeric_limits<std::uint32_t>::max() &&
+        first_address + last_row + row_bytes <=
+            static_cast<std::uint64_t>(std::numeric_limits<std::uint32_t>::max()) + 1u;
+}
+
+void copy_block_transfer(const BlockTransfer &transfer, psprecomp::GuestMemory &memory) {
+    std::uint64_t row_bytes{};
+    std::uint64_t source{};
+    std::uint64_t destination{};
+    if (!transfer_extent(transfer.source, transfer.source_stride, transfer.source_x, transfer.source_y,
+            transfer.width, transfer.height, transfer.bytes_per_pixel, row_bytes, source) ||
+        !transfer_extent(transfer.destination, transfer.destination_stride, transfer.destination_x,
+            transfer.destination_y, transfer.width, transfer.height, transfer.bytes_per_pixel,
+            row_bytes, destination))
+        throw std::runtime_error("Invalid or oversized GE block transfer");
+
+    const std::size_t row_size = static_cast<std::size_t>(row_bytes);
+    const std::size_t total_size = row_size * static_cast<std::size_t>(transfer.height);
+    std::vector<std::uint8_t> snapshot(total_size);
+    for (std::uint32_t row = 0u; row < transfer.height; ++row) {
+        const std::uint64_t address = source +
+            static_cast<std::uint64_t>(row) * transfer.source_stride * transfer.bytes_per_pixel;
+        memory.copy_out(static_cast<std::uint32_t>(address),
+            std::span<std::uint8_t>(snapshot).subspan(static_cast<std::size_t>(row) * row_size, row_size));
+    }
+    for (std::uint32_t row = 0u; row < transfer.height; ++row) {
+        const std::uint64_t address = destination +
+            static_cast<std::uint64_t>(row) * transfer.destination_stride * transfer.bytes_per_pixel;
+        memory.copy_in(static_cast<std::uint32_t>(address),
+            std::span<const std::uint8_t>(snapshot).subspan(static_cast<std::size_t>(row) * row_size, row_size));
+    }
+}
+
+} // namespace
 
 Gles2RenderBridge::~Gles2RenderBridge() { shutdown(); }
 
@@ -8,17 +62,33 @@ bool Gles2RenderBridge::initialize(std::uint32_t width, std::uint32_t height, st
     return renderer_.initialize(width, height, error);
 }
 
-void Gles2RenderBridge::attach(GeState &ge, const psprecomp::GuestMemory &memory) {
+void Gles2RenderBridge::attach(GeState &ge, psprecomp::GuestMemory &memory) {
     detach();
     ge_ = &ge;
+    memory_ = &memory;
+    transfer_error_.clear();
     ge_->set_draw_sink([this, &memory](const DrawCall &draw) {
         (void)renderer_.submit(draw, memory);
+    });
+    ge_->set_transfer_sink([this, &memory](const BlockTransfer &transfer) {
+        try {
+            copy_block_transfer(transfer, memory);
+            transfer_error_.clear();
+        } catch (const std::exception &error) {
+            transfer_error_ = error.what();
+        } catch (...) {
+            transfer_error_ = "Unknown GE block-transfer failure";
+        }
     });
 }
 
 void Gles2RenderBridge::detach() {
-    if (ge_) ge_->set_draw_sink({});
+    if (ge_) {
+        ge_->set_draw_sink({});
+        ge_->set_transfer_sink({});
+    }
     ge_ = nullptr;
+    memory_ = nullptr;
 }
 
 void Gles2RenderBridge::shutdown() {
