@@ -43,6 +43,10 @@ private:
     GLint uv_transform_{-1};
     GLint texture_function_{-1};
     GLint texture_alpha_{-1};
+    GLint alpha_test_enabled_{-1};
+    GLint alpha_test_function_{-1};
+    GLint alpha_test_reference_{-1};
+    GLint alpha_test_mask_{-1};
     GLuint vertex_buffer_{};
     GLuint index_buffer_{};
     GLuint texture_{};
