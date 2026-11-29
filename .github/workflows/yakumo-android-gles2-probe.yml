@@ -8,6 +8,7 @@ on:
       - "Yakumo-Android-Legacy/android-gles2-probe/**"
       - "Yakumo-Android-Legacy/gles2-shaders/**"
       - "Yakumo-Android-Legacy/gles2-backend/**"
+      - "Yakumo-Android-Legacy/patches/**"
       - "Yakumo-Android-Legacy/tools/**"
       - ".github/workflows/yakumo-android-gles2-probe.yml"
   workflow_dispatch:
@@ -20,6 +21,11 @@ jobs:
         uses: actions/checkout@v4
         with:
           submodules: recursive
+
+      - name: Validate HLE GLES2 patch against pinned Yakumo source
+        run: |
+          git -C Yakumo-Android-Legacy/upstream apply --check \
+            "$GITHUB_WORKSPACE/Yakumo-Android-Legacy/patches/0001-hle-gles2-display.patch"
 
       - name: Validate GLES 2.0 shader sources
         run: |
