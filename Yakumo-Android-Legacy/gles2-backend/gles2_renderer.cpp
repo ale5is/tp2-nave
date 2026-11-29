@@ -2,6 +2,7 @@
 #include <GLES2/gl2ext.h>
 
 #include <span>
+#include <cstring>
 #include <cstdint>
 
 #include <array>
