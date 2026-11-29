@@ -82,6 +82,50 @@ La compatibilidad del runtime base no prueba que los 355 overlays se compilen ni
 
 Cada gate necesita logs y evidencia de ejecución. CI ARMv7 solo demuestra compilación cruzada; no sustituye pruebas en el MT5861.
 
+
+## 8. GE shader parity added after the initial audit
+
+The standalone GLES2 renderer now includes first implementations of two Vulkan
+GE shader stages, ported from the pinned source rather than guessed:
+
+- Fog: signed view-space Z from `view * world`, with
+  `clamp((viewZ + fog.end) * fog.scale, 0, 1)`, then blend toward the PSP fog
+  color after texturing. The presentation pass explicitly disables the GE fog
+  uniform.
+- Lighting: global ambient; material ambient/diffuse/specular/emissive;
+  material-update bits; four directional/point/spot lights; attenuation;
+  spot exponent/cutoff; reverse normals; powered diffuse; and the separate
+  specular term added after texturing. Vertex normals are passed as a GLES2
+  attribute and transformed by the world matrix.
+
+These shader paths are now included in a CI validation script that extracts
+the actual GLSL string literals from `gles2_renderer.cpp` and sends them to
+`glslangValidator`. This is shader-language validation, not visual parity or
+Mali-450 runtime validation.
+
+## 9. Confirmed remaining renderer/platform blockers
+
+- Raw GPU vertex decode and skinning are not implemented in GLES2. The HLE
+  integration must leave `GeState::set_raw_vertices(false)` as the default
+  and must not enable Vulkan's `gpu_decode()` or `skinning_replay()`.
+  Software-decoded vertices are required.
+- DXT1/3/5 compressed texture decoding is not implemented in the GLES2
+  decoder; these formats are rejected. The target game uses DXT textures, so
+  this is a gameplay-critical gap, not an optional enhancement.
+- Exact PSP blend behavior is incomplete, especially distinct fixed source
+  and destination colors; GLES2 exposes one blend constant in the core path.
+- Main-RAM movie framebuffer upload, full UI/ImGui backend, SDL3 Android
+  lifecycle/input integration, and HLE frame-flip wiring are still absent.
+- The upstream `VulkanRenderer` also owns platform event/input, UI, menu,
+  screenshots, frame pacing, and interpolation. Replacing only its GE draw
+  calls is insufficient to build the Android app.
+- The repository still pins upstream as a submodule. The GLES2 backend has
+  not been merged into the submodule's HLE or Android packaging sources.
+
+The next correctness gate is a shader compile on CI, followed by a real
+GLES2 run on the MT5861 to compare lit/fogged scenes. The backend build alone
+does not certify any of those runtime properties.
+
 ## Estado al 2026-11-28
 
 Implementado en este repositorio: backend GLES2 parcial, decoder de texturas, bridge GE, selección de framebuffer, readback/transferencias, guard RAII y método `execute_display_list` que informa fallos del backend. El APK de diagnóstico comprueba EGL/GLES2.
