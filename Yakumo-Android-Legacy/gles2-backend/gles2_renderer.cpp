@@ -1,5 +1,8 @@
 #include "gles2_renderer.hpp"
 
+#include <span>
+#include <cstdint>
+
 #include <array>
 #include <cstddef>
 #include <vector>
@@ -11,19 +14,25 @@ namespace {
 struct GlesVertex {
     GLfloat position[4];
     GLubyte color[4];
+    GLfloat texcoord[2];
 };
 
 constexpr char kVertexShader[] =
     "attribute vec4 a_position;\n"
     "attribute vec4 a_color;\n"
+    "attribute vec2 a_texcoord;\n"
     "uniform mat4 u_mvp;\n"
     "varying vec4 v_color;\n"
-    "void main(){ gl_Position=u_mvp*a_position; v_color=a_color; }\n";
+    "varying vec2 v_texcoord;\n"
+    "void main(){ gl_Position=u_mvp*a_position; v_color=a_color; v_texcoord=a_texcoord; }\n";
 
 constexpr char kFragmentShader[] =
     "precision mediump float;\n"
     "varying vec4 v_color;\n"
-    "void main(){ gl_FragColor=v_color; }\n";
+    "varying vec2 v_texcoord;\n"
+    "uniform sampler2D u_texture;\n"
+    "uniform int u_texture_enabled;\n"
+    "void main(){ vec4 c=v_color; if(u_texture_enabled!=0) c*=texture2D(u_texture,v_texcoord); gl_FragColor=c; }\n";
 
 bool compile_shader(GLuint shader, const char *source, std::string &error) {
     glShaderSource(shader, 1, &source, nullptr);
@@ -84,6 +93,7 @@ bool Gles2Renderer::create_program(std::string &error) {
     glAttachShader(program_, fs);
     glBindAttribLocation(program_, 0, "a_position");
     glBindAttribLocation(program_, 1, "a_color");
+    glBindAttribLocation(program_, 2, "a_texcoord");
     glLinkProgram(program_);
     glDeleteShader(vs);
     glDeleteShader(fs);
@@ -101,8 +111,11 @@ bool Gles2Renderer::create_program(std::string &error) {
     }
     position_ = 0;
     color_ = 1;
+    texcoord_ = 2;
     mvp_ = glGetUniformLocation(program_, "u_mvp");
-    return mvp_ >= 0;
+    sampler_ = glGetUniformLocation(program_, "u_texture");
+    texture_enabled_ = glGetUniformLocation(program_, "u_texture_enabled");
+    return mvp_ >= 0 && sampler_ >= 0 && texture_enabled_ >= 0;
 }
 
 bool Gles2Renderer::initialize(std::uint32_t width, std::uint32_t height, std::string &error) {
@@ -119,7 +132,8 @@ bool Gles2Renderer::initialize(std::uint32_t width, std::uint32_t height, std::s
     }
     glGenBuffers(1, &vertex_buffer_);
     glGenBuffers(1, &index_buffer_);
-    if (!vertex_buffer_ || !index_buffer_) {
+    glGenTextures(1, &texture_);
+    if (!vertex_buffer_ || !index_buffer_ || !texture_) {
         error = "Unable to allocate GLES2 streaming buffers";
         shutdown();
         return false;
@@ -136,8 +150,10 @@ void Gles2Renderer::shutdown() {
     if (index_buffer_) glDeleteBuffers(1, &index_buffer_);
     if (vertex_buffer_) glDeleteBuffers(1, &vertex_buffer_);
     if (program_) glDeleteProgram(program_);
-    index_buffer_ = vertex_buffer_ = program_ = 0;
-    position_ = color_ = mvp_ = -1;
+    if (texture_) glDeleteTextures(1, &texture_);
+    index_buffer_ = vertex_buffer_ = program_ = texture_ = 0;
+    texture_key_valid_ = false;
+    position_ = color_ = texcoord_ = mvp_ = sampler_ = texture_enabled_ = -1;
 }
 
 bool Gles2Renderer::resize(std::uint32_t width, std::uint32_t height) {
@@ -158,6 +174,8 @@ void Gles2Renderer::end_frame() {
 }
 
 bool Gles2Renderer::submit(const DrawCall &draw) { return submit_impl(draw, false); }
+
+bool Gles2Renderer::submit_impl(const DrawCall &draw, bool textured) { return submit_impl(draw, false); }
 
 bool Gles2Renderer::submit_impl(const DrawCall &draw, bool textured) {
     if (!ready() || draw.vertices.empty() || draw.vertices.size() > 65535u || draw.raw_vertices)
@@ -215,6 +233,8 @@ bool Gles2Renderer::submit_impl(const DrawCall &draw, bool textured) {
             std::copy(source.position.begin(), source.position.end(), vertex.position);
         }
         const std::uint32_t rgba = source.color;
+        vertex.texcoord[0] = source.texcoord[0];
+        vertex.texcoord[1] = source.texcoord[1];
         vertex.color[0] = static_cast<GLubyte>(rgba & 0xffu);
         vertex.color[1] = static_cast<GLubyte>((rgba >> 8u) & 0xffu);
         vertex.color[2] = static_cast<GLubyte>((rgba >> 16u) & 0xffu);
@@ -239,11 +259,17 @@ bool Gles2Renderer::submit_impl(const DrawCall &draw, bool textured) {
         vertices.data(), GL_STREAM_DRAW);
     glEnableVertexAttribArray(static_cast<GLuint>(position_));
     glEnableVertexAttribArray(static_cast<GLuint>(color_));
+    glEnableVertexAttribArray(static_cast<GLuint>(texcoord_));
     glVertexAttribPointer(static_cast<GLuint>(position_), 4, GL_FLOAT, GL_FALSE, sizeof(GlesVertex),
         reinterpret_cast<const void *>(offsetof(GlesVertex, position)));
     glVertexAttribPointer(static_cast<GLuint>(color_), 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(GlesVertex),
         reinterpret_cast<const void *>(offsetof(GlesVertex, color)));
+    glVertexAttribPointer(static_cast<GLuint>(texcoord_), 2, GL_FLOAT, GL_FALSE, sizeof(GlesVertex),
+        reinterpret_cast<const void *>(offsetof(GlesVertex, texcoord)));
 
+    glUniform1i(sampler_, 0);
+    glUniform1i(texture_enabled_, textured ? 1 : 0);
+    if (textured) { glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, texture_); }
     if (draw.depth.test_enabled) glEnable(GL_DEPTH_TEST);
     else glDisable(GL_DEPTH_TEST);
     glDepthMask(draw.depth.write_enabled ? GL_TRUE : GL_FALSE);
@@ -267,6 +293,80 @@ bool Gles2Renderer::submit_impl(const DrawCall &draw, bool textured) {
     glBindBuffer(GL_ARRAY_BUFFER, 0);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
     return result == GL_NO_ERROR;
+}
+
+
+bool Gles2Renderer::submit(const DrawCall &draw, const psprecomp::GuestMemory &memory) {
+    if (!draw.texture.enabled) return submit(draw);
+    if (!ready() || !draw.texture.width || !draw.texture.height) return false;
+    std::uint32_t bits = 0u;
+    switch (draw.texture.format) {
+    case TextureFormat::Rgba5650:
+    case TextureFormat::Rgba5551:
+    case TextureFormat::Rgba4444:
+    case TextureFormat::Clut16: bits = 16u; break;
+    case TextureFormat::Rgba8888:
+    case TextureFormat::Clut32: bits = 32u; break;
+    case TextureFormat::Clut8: bits = 8u; break;
+    case TextureFormat::Clut4: bits = 4u; break;
+    default: return false;
+    }
+    const std::uint64_t row_bytes =
+        (static_cast<std::uint64_t>(std::max<std::uint32_t>(draw.texture.buffer_width, draw.texture.width)) * bits + 7u) / 8u;
+    const std::uint64_t texel_size = row_bytes * draw.texture.height;
+    if (!texel_size || texel_size > 8u * 1024u * 1024u ||
+        !memory.contains(draw.texture.address, static_cast<std::size_t>(texel_size))) return false;
+    std::vector<std::uint8_t> texels(static_cast<std::size_t>(texel_size));
+    memory.copy_out(draw.texture.address, std::span<std::uint8_t>(texels));
+
+    std::vector<std::uint8_t> clut;
+    const bool indexed = draw.texture.format == TextureFormat::Clut4 ||
+        draw.texture.format == TextureFormat::Clut8 || draw.texture.format == TextureFormat::Clut16 ||
+        draw.texture.format == TextureFormat::Clut32;
+    if (indexed) {
+        const std::size_t stride = draw.texture.clut_format == 3u ? 4u : 2u;
+        const std::uint64_t entries = (static_cast<std::uint64_t>(draw.texture.clut_offset) << 4u) +
+            static_cast<std::uint64_t>(draw.texture.clut_mask) + 1u;
+        const std::uint64_t clut_size = std::max<std::uint64_t>(draw.texture.clut_max_bytes,
+            std::min<std::uint64_t>(entries * stride, 1024u * stride));
+        if (!clut_size || clut_size > 16384u ||
+            !memory.contains(draw.texture.clut_address, static_cast<std::size_t>(clut_size))) return false;
+        clut.resize(static_cast<std::size_t>(clut_size));
+        memory.copy_out(draw.texture.clut_address, std::span<std::uint8_t>(clut));
+    }
+
+    std::vector<std::uint32_t> pixels;
+    if (!decode_gles2_texture(draw.texture, texels.data(), texels.size(),
+            clut.empty() ? nullptr : clut.data(), clut.size(), pixels)) return false;
+    std::uint64_t key = 1469598103934665603ull;
+    const auto mix = [&key](std::uint64_t value) { key ^= value; key *= 1099511628211ull; };
+    mix(draw.texture.address); mix(draw.texture.clut_address);
+    mix(draw.texture.width); mix(draw.texture.height); mix(draw.texture.buffer_width);
+    mix(static_cast<std::uint32_t>(draw.texture.format)); mix(draw.texture.clut_format);
+    mix(draw.texture.clut_shift); mix(draw.texture.clut_mask); mix(draw.texture.clut_offset);
+    mix(draw.texture.swizzled ? 1u : 0u);
+    for (const auto byte : texels) mix(byte);
+    for (const auto byte : clut) mix(byte);
+
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, texture_);
+    if (!texture_key_valid_ || key != texture_key_) {
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER,
+            draw.texture.min_filter == 1u || draw.texture.min_filter == 3u ? GL_LINEAR : GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER,
+            draw.texture.mag_filter == 1u ? GL_LINEAR : GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S,
+            draw.texture.wrap_s == 1u ? GL_REPEAT : GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T,
+            draw.texture.wrap_t == 1u ? GL_REPEAT : GL_CLAMP_TO_EDGE);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, draw.texture.width, draw.texture.height,
+            0, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+        if (glGetError() != GL_NO_ERROR) return false;
+        texture_key_ = key;
+        texture_key_valid_ = true;
+    }
+    return submit_impl(draw, true);
 }
 
 void Gles2Renderer::set_error(const char *operation) {
