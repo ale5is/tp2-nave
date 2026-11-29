@@ -94,3 +94,19 @@ not eliminate the chance of missing CPU writes between sampled words.
 This path is compiled for ARMv7/API 22 in CI, but has not yet been exercised
 against a live EGL context or on the Philips MT5861. Its nearest-neighbour
 resampling and GL readback orientation still require runtime image comparison.
+
+### Explicit PSP display-buffer selection
+
+The renderer now provides select_display_framebuffer(address, stride, format)
+and clear_display_framebuffer(). When a display buffer is selected, end_frame
+presents only the matching render target, resolving canonical guest-address
+aliases and requiring the selected stride and pixel format to match the target.
+It deliberately does not fall back to a different recently drawn target when
+the selected display buffer has not been rendered or does not match.
+
+The pinned Yakumo revision does not expose an sceDisplaySetFrameBuf callback
+through the standalone GE draw sink. The HLE/platform layer must call this API
+with the PSP address, buffer width/stride and pixel format; until that
+connection is made, the legacy last-drawn-target fallback remains active.
+This is an explicit integration boundary, not a claim that PSP display
+selection is fully wired.
