@@ -19,7 +19,9 @@ bool transfer_extent(std::uint32_t base, std::uint32_t stride, std::uint32_t x,
         return false;
 
     const std::uint64_t maximum = std::numeric_limits<std::uint64_t>::max();
-    const std::uint64_t row_start_pixels = static_cast<std::uint64_t>(y) * stride + x;
+    const std::uint64_t row_base_pixels = static_cast<std::uint64_t>(y) * stride;
+    if (row_base_pixels > maximum - x) return false;
+    const std::uint64_t row_start_pixels = row_base_pixels + x;
     const std::uint64_t final_row_pixels = static_cast<std::uint64_t>(height - 1u) * stride;
     if (row_start_pixels > maximum / bytes_per_pixel ||
         final_row_pixels > maximum / bytes_per_pixel)
