@@ -13,22 +13,29 @@ This directory contains a separate GLES2 backend against Yakumo's existing
 - GLES2 texture upload with a last-texture upload cache, UV scale/offset and texture functions (modulate, decal, blend, replace, add).
 - Alpha test with PSP comparison functions and reference mask.
 - PSP viewport/scissor mapping, depth range, depth compare/write, culling and blend factors/equations.
-- GE clear-mode draws with independent RGB/alpha write masks, blend/texture bypass and optional depth-buffer writes.
+- GE clear-mode draws with independent RGB/alpha write masks, blend/texture bypass and optional depth-buffer writes. Yakumo defines clear flag bits 8..10 as color, alpha/stencil and depth; the draw-call representation normalizes them to bits 0..2.
 - `Gles2RenderBridge` installs draw and GE block-transfer sinks. Block transfers
-  snapshot the full source rectangle before writing rows, preserving overlapping
-  source/destination copies; invalid ranges and transfers over 16 MiB are rejected
-  and exposed through `last_transfer_error()`. Detach it before either referenced
-  object is destroyed.
+  validate all source and destination rows before writing, snapshot the full
+  source rectangle to preserve overlapping copies, reject invalid ranges and
+  transfers over 16 MiB, and expose failures through `last_transfer_error()`.
+  Detach the bridge before either referenced object is destroyed.
 - PSP through-mode coordinate conversion for a 480x272 target, frame clear/flush and resize.
 
 ## Remaining work
 
 This is a backend seam and prototype, not a complete Android Yakumo port. It is
-not yet installed into the upstream Android application/runtime. It does not
-yet implement GE framebuffer aliasing/readback, GE block transfers, fog,
-lighting, exact separate fixed-colour blend behavior, movie upload, UI/ImGui,
-SDL event/input lifecycle or full raw-vertex GPU decode. DXT texture formats
-are rejected rather than misread.
+not yet installed into the upstream Android application/runtime. The largest
+renderer gap is framebuffer handling: Yakumo keeps one offscreen target per PSP
+framebuffer address, tracks its stride/format and draw serial, detects when a
+texture address aliases that target, and samples a separate copy of the target
+to avoid reading from an image while it is attached for drawing. This backend
+currently decodes such textures from guest memory instead, which is stale when
+the game has only rendered them on the GPU.
+
+The framebuffer path also needs a defined presentation/write-back lifecycle.
+Other outstanding work includes fog, lighting, exact separate fixed-colour
+blend behavior, movie upload, UI/ImGui, SDL event/input lifecycle and full
+raw-vertex GPU decode. DXT texture formats are rejected rather than misread.
 
 The caller must create and make a GLES2 EGL context current before
 `initialize()`, and call `shutdown()` while that context is current. The
