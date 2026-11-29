@@ -306,7 +306,8 @@ void Gles2Renderer::shutdown() {
     if (vertex_buffer_) glDeleteBuffers(1, &vertex_buffer_);
     if (program_) glDeleteProgram(program_);
     if (texture_) glDeleteTextures(1, &texture_);
-    index_buffer_ = vertex_buffer_ = program_ = texture_ = 0;
+    if (display_texture_) glDeleteTextures(1, &display_texture_);
+    index_buffer_ = vertex_buffer_ = program_ = texture_ = display_texture_ = 0;
     texture_key_valid_ = false;
     destroy_render_targets();
     has_last_target_ = false;
@@ -340,8 +341,8 @@ void Gles2Renderer::begin_frame() {
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 }
 
-void Gles2Renderer::end_frame() {
-    present_render_target();
+void Gles2Renderer::end_frame(const psprecomp::GuestMemory *memory) {
+    present_render_target(memory);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glFlush();
 }
@@ -669,13 +670,15 @@ GLuint Gles2Renderer::framebuffer_texture_for(
     return best->sample_texture;
 }
 
-void Gles2Renderer::present_render_target() {
-    const std::uint32_t wanted_address = has_display_target_ ?
-        display_target_address_ : last_target_address_;
+void Gles2Renderer::present_render_target(const psprecomp::GuestMemory *memory) {
     if (!has_display_target_ && !has_last_target_) return;
-    auto found = render_targets_.find(wanted_address);
+
+    GLuint present_texture = 0u;
+    auto found = render_targets_.find(has_display_target_ ?
+        display_target_address_ : last_target_address_);
     if (found == render_targets_.end()) {
-        const std::uint32_t canonical = psprecomp::GuestMemory::canonical(wanted_address);
+        const std::uint32_t canonical = psprecomp::GuestMemory::canonical(
+            has_display_target_ ? display_target_address_ : last_target_address_);
         for (auto it = render_targets_.begin(); it != render_targets_.end(); ++it) {
             if (psprecomp::GuestMemory::canonical(it->first) == canonical) {
                 found = it;
@@ -683,10 +686,61 @@ void Gles2Renderer::present_render_target() {
             }
         }
     }
-    if (found == render_targets_.end() || !found->second.color_texture) return;
-    if (has_display_target_ &&
-        (found->second.stride != display_target_stride_ ||
-            found->second.format != display_target_format_)) return;
+
+    if (found != render_targets_.end() && found->second.color_texture &&
+        (!has_display_target_ ||
+            (found->second.stride == display_target_stride_ &&
+                found->second.format == display_target_format_))) {
+        present_texture = found->second.color_texture;
+    } else if (memory != nullptr && has_display_target_) {
+        constexpr std::uint32_t kDisplayWidth = 480u;
+        constexpr std::uint32_t kDisplayHeight = 272u;
+        if (display_target_stride_ < kDisplayWidth || display_target_stride_ > 4096u ||
+            display_target_format_ > 3u) {
+            set_error("Invalid PSP main-memory display framebuffer dimensions or format");
+            return;
+        }
+        const std::uint32_t bytes_per_pixel = display_target_format_ == 3u ? 4u : 2u;
+        const std::uint64_t byte_count =
+            static_cast<std::uint64_t>(display_target_stride_) * kDisplayHeight * bytes_per_pixel;
+        if (byte_count == 0u || byte_count > 16u * 1024u * 1024u ||
+            !memory->contains(display_target_address_, static_cast<std::size_t>(byte_count))) {
+            set_error("PSP main-memory display framebuffer is outside mapped guest memory");
+            return;
+        }
+
+        std::vector<std::uint8_t> source(static_cast<std::size_t>(byte_count));
+        memory->copy_out(display_target_address_, std::span<std::uint8_t>(source));
+        std::vector<std::uint32_t> pixels;
+        if (!decode_gles2_display_framebuffer(source.data(), source.size(),
+                kDisplayWidth, kDisplayHeight, display_target_stride_,
+                display_target_format_, pixels)) {
+            set_error("Unable to decode PSP main-memory display framebuffer");
+            return;
+        }
+
+        if (!display_texture_) glGenTextures(1, &display_texture_);
+        if (!display_texture_) {
+            set_error("Unable to allocate PSP display framebuffer texture");
+            return;
+        }
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, display_texture_);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, kDisplayWidth, kDisplayHeight,
+            0, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+        if (glGetError() != GL_NO_ERROR) {
+            set_error("GLES2 upload failed for PSP main-memory display framebuffer");
+            return;
+        }
+        present_texture = display_texture_;
+    } else {
+        return;
+    }
 
     struct PresentVertex { GLfloat position[4]; GLubyte color[4]; GLfloat uv[2]; };
     constexpr PresentVertex quad[] = {
@@ -719,7 +773,7 @@ void Gles2Renderer::present_render_target() {
     glUniform1i(texture_alpha_, 1);
     glUniform1i(alpha_test_enabled_, 0);
     glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, found->second.color_texture);
+    glBindTexture(GL_TEXTURE_2D, present_texture);
     glBindBuffer(GL_ARRAY_BUFFER, vertex_buffer_);
     glBufferData(GL_ARRAY_BUFFER, sizeof(quad), quad, GL_STREAM_DRAW);
     glEnableVertexAttribArray(static_cast<GLuint>(position_));
