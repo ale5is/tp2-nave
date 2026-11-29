@@ -244,6 +244,27 @@ void Gles2Renderer::end_frame() {
     glFlush();
 }
 
+bool Gles2Renderer::select_display_framebuffer(
+    std::uint32_t address, std::uint32_t stride, std::uint32_t format) {
+    if (address == 0u || stride < 480u || format > 3u) {
+        set_error("Invalid PSP display framebuffer address, stride, or pixel format");
+        return false;
+    }
+    display_target_address_ = address;
+    display_target_stride_ = stride;
+    display_target_format_ = format;
+    has_display_target_ = true;
+    last_error_.clear();
+    return true;
+}
+
+void Gles2Renderer::clear_display_framebuffer() noexcept {
+    display_target_address_ = 0u;
+    display_target_stride_ = 0u;
+    display_target_format_ = 0u;
+    has_display_target_ = false;
+}
+
 void Gles2Renderer::destroy_render_targets() {
     for (auto &[address, target] : render_targets_) {
         (void)address;
@@ -547,9 +568,23 @@ GLuint Gles2Renderer::framebuffer_texture_for(
 }
 
 void Gles2Renderer::present_render_target() {
-    if (!has_last_target_) return;
-    const auto found = render_targets_.find(last_target_address_);
+    const std::uint32_t wanted_address = has_display_target_ ?
+        display_target_address_ : last_target_address_;
+    if (!has_display_target_ && !has_last_target_) return;
+    auto found = render_targets_.find(wanted_address);
+    if (found == render_targets_.end()) {
+        const std::uint32_t canonical = psprecomp::GuestMemory::canonical(wanted_address);
+        for (auto it = render_targets_.begin(); it != render_targets_.end(); ++it) {
+            if (psprecomp::GuestMemory::canonical(it->first) == canonical) {
+                found = it;
+                break;
+            }
+        }
+    }
     if (found == render_targets_.end() || !found->second.color_texture) return;
+    if (has_display_target_ &&
+        (found->second.stride != display_target_stride_ ||
+            found->second.format != display_target_format_)) return;
 
     struct PresentVertex { GLfloat position[4]; GLubyte color[4]; GLfloat uv[2]; };
     constexpr PresentVertex quad[] = {
