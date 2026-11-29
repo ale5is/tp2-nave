@@ -344,10 +344,15 @@ void Gles2Renderer::begin_frame() {
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 }
 
-void Gles2Renderer::end_frame(const psprecomp::GuestMemory *memory) {
-    present_render_target(memory);
+bool Gles2Renderer::end_frame(const psprecomp::GuestMemory *memory) {
+    const bool presented = present_render_target(memory);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glFlush();
+    if (glGetError() != GL_NO_ERROR) {
+        set_error("GLES2 failed while completing the display frame");
+        return false;
+    }
+    return presented;
 }
 
 bool Gles2Renderer::select_display_framebuffer(
@@ -673,8 +678,8 @@ GLuint Gles2Renderer::framebuffer_texture_for(
     return best->sample_texture;
 }
 
-void Gles2Renderer::present_render_target(const psprecomp::GuestMemory *memory) {
-    if (!has_display_target_ && !has_last_target_) return;
+bool Gles2Renderer::present_render_target(const psprecomp::GuestMemory *memory) {
+    if (!has_display_target_ && !has_last_target_) return false;
 
     GLuint present_texture = 0u;
     auto found = render_targets_.find(has_display_target_ ?
@@ -704,14 +709,14 @@ void Gles2Renderer::present_render_target(const psprecomp::GuestMemory *memory) 
             static_cast<std::uint64_t>(selected_address) <
                 static_cast<std::uint64_t>(kEdramBase) + kEdramSize) {
             set_error("Selected PSP EDRAM display target has no GLES2 render target; refusing stale guest-memory presentation");
-            return;
+            return false;
         }
         constexpr std::uint32_t kDisplayWidth = 480u;
         constexpr std::uint32_t kDisplayHeight = 272u;
         if (display_target_stride_ < kDisplayWidth || display_target_stride_ > 4096u ||
             display_target_format_ > 3u) {
             set_error("Invalid PSP main-memory display framebuffer dimensions or format");
-            return;
+            return false;
         }
         const std::uint32_t bytes_per_pixel = display_target_format_ == 3u ? 4u : 2u;
         const std::uint64_t byte_count =
@@ -719,7 +724,7 @@ void Gles2Renderer::present_render_target(const psprecomp::GuestMemory *memory) 
         if (byte_count == 0u || byte_count > 16u * 1024u * 1024u ||
             !memory->contains(display_target_address_, static_cast<std::size_t>(byte_count))) {
             set_error("PSP main-memory display framebuffer is outside mapped guest memory");
-            return;
+            return false;
         }
 
         display_source_.resize(static_cast<std::size_t>(byte_count));
@@ -728,13 +733,13 @@ void Gles2Renderer::present_render_target(const psprecomp::GuestMemory *memory) 
                 kDisplayWidth, kDisplayHeight, display_target_stride_,
                 display_target_format_, display_pixels_)) {
             set_error("Unable to decode PSP main-memory display framebuffer");
-            return;
+            return false;
         }
 
         if (!display_texture_) glGenTextures(1, &display_texture_);
         if (!display_texture_) {
             set_error("Unable to allocate PSP display framebuffer texture");
-            return;
+            return false;
         }
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, display_texture_);
@@ -751,12 +756,12 @@ void Gles2Renderer::present_render_target(const psprecomp::GuestMemory *memory) 
         }
         if (glGetError() != GL_NO_ERROR) {
             set_error("GLES2 upload failed for PSP main-memory display framebuffer");
-            return;
+            return false;
         }
         display_texture_allocated_ = true;
         present_texture = display_texture_;
     } else {
-        return;
+        return false;
     }
 
     struct PresentVertex { GLfloat position[4]; GLubyte color[4]; GLfloat uv[2]; };
@@ -804,6 +809,12 @@ void Gles2Renderer::present_render_target(const psprecomp::GuestMemory *memory) 
         reinterpret_cast<const void *>(offsetof(PresentVertex, uv)));
     glDrawArrays(GL_TRIANGLES, 0, 6);
     glBindBuffer(GL_ARRAY_BUFFER, 0);
+    if (glGetError() != GL_NO_ERROR) {
+        set_error("GLES2 draw failed while presenting the PSP display framebuffer");
+        return false;
+    }
+    last_error_.clear();
+    return true;
 }
 
 bool Gles2Renderer::submit(const DrawCall &draw) { return submit_impl(draw, false); }
