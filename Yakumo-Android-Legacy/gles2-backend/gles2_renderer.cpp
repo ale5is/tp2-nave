@@ -20,6 +20,7 @@ struct GlesVertex {
     GLfloat position[4];
     GLubyte color[4];
     GLfloat texcoord[2];
+    GLfloat fog_depth;
 };
 
 constexpr char kVertexShader[] =
@@ -29,8 +30,10 @@ constexpr char kVertexShader[] =
     "uniform mat4 u_mvp;\n"
     "varying vec4 v_color;\n"
     "varying vec2 v_texcoord;\n"
+    "attribute float a_fog_depth;\n"
+    "varying float v_fog_depth;\n"
     "uniform vec4 u_uv_transform;\n"
-    "void main(){ gl_Position=u_mvp*a_position; v_color=a_color; v_texcoord=a_texcoord*u_uv_transform.xy+u_uv_transform.zw; }\n";
+    "void main(){ gl_Position=u_mvp*a_position; v_color=a_color; v_texcoord=a_texcoord*u_uv_transform.xy+u_uv_transform.zw; v_fog_depth=a_fog_depth; }\n";
 
 constexpr char kFragmentShader[] =
     "precision mediump float;\n"
@@ -44,8 +47,13 @@ constexpr char kFragmentShader[] =
     "uniform int u_alpha_test_function;\n"
     "uniform int u_alpha_test_reference;\n"
     "uniform int u_alpha_test_mask;\n"
+    "uniform int u_fog_enabled;\n"
+    "uniform float u_fog_end;\n"
+    "uniform float u_fog_scale;\n"
+    "uniform vec4 u_fog_color;\n"
+    "varying float v_fog_depth;\n"
     "float masked_alpha(float v,int mask){ float a=floor(v*255.0+0.5); float outv=0.0; for(int i=0;i<8;i++){ float bitv=exp2(float(i)); if(mod(floor(float(mask)/bitv),2.0)>0.5 && mod(floor(a/bitv),2.0)>0.5) outv+=bitv; } return outv; }\n"
-    "void main(){ vec4 c=v_color; if(u_texture_enabled!=0){ vec4 t=texture2D(u_texture,v_texcoord); if(u_texture_alpha==0)t.a=1.0; if(u_texture_function==0)c*=t; else if(u_texture_function==1)c=vec4(mix(c.rgb,t.rgb,t.a),c.a); else if(u_texture_function==2)c=vec4(mix(c.rgb,t.rgb,t.rgb),c.a*t.a); else if(u_texture_function==4)c=vec4(min(c.rgb+t.rgb,vec3(1.0)),c.a*t.a); else c=t; } if(u_alpha_test_enabled!=0){ float a=masked_alpha(c.a,u_alpha_test_mask); float r=masked_alpha(float(u_alpha_test_reference)/255.0,u_alpha_test_mask); bool pass=true; if(u_alpha_test_function==1)pass=false; else if(u_alpha_test_function==2)pass=(a==r); else if(u_alpha_test_function==3)pass=(a!=r); else if(u_alpha_test_function==4)pass=(a<r); else if(u_alpha_test_function==5)pass=(a<=r); else if(u_alpha_test_function==6)pass=(a>r); else if(u_alpha_test_function==7)pass=(a>=r); if(!pass)discard; } gl_FragColor=c; }\n";
+    "void main(){ vec4 c=v_color; if(u_texture_enabled!=0){ vec4 t=texture2D(u_texture,v_texcoord); if(u_texture_alpha==0)t.a=1.0; if(u_texture_function==0)c*=t; else if(u_texture_function==1)c=vec4(mix(c.rgb,t.rgb,t.a),c.a); else if(u_texture_function==2)c=vec4(mix(c.rgb,t.rgb,t.rgb),c.a*t.a); else if(u_texture_function==4)c=vec4(min(c.rgb+t.rgb,vec3(1.0)),c.a*t.a); else c=t; } if(u_alpha_test_enabled!=0){ float a=masked_alpha(c.a,u_alpha_test_mask); float r=masked_alpha(float(u_alpha_test_reference)/255.0,u_alpha_test_mask); bool pass=true; if(u_alpha_test_function==1)pass=false; else if(u_alpha_test_function==2)pass=(a==r); else if(u_alpha_test_function==3)pass=(a!=r); else if(u_alpha_test_function==4)pass=(a<r); else if(u_alpha_test_function==5)pass=(a<=r); else if(u_alpha_test_function==6)pass=(a>r); else if(u_alpha_test_function==7)pass=(a>=r); if(!pass)discard; } if(u_fog_enabled!=0){ float visibility=clamp((u_fog_end-v_fog_depth)*u_fog_scale,0.0,1.0); c.rgb=mix(u_fog_color.rgb,c.rgb,visibility); } gl_FragColor=c; }\n";
 
 bool has_extension(const char *extensions, const char *wanted) {
     if (extensions == nullptr || wanted == nullptr || *wanted == '\0') return false;
@@ -160,6 +168,7 @@ bool Gles2Renderer::create_program(std::string &error) {
     glBindAttribLocation(program_, 0, "a_position");
     glBindAttribLocation(program_, 1, "a_color");
     glBindAttribLocation(program_, 2, "a_texcoord");
+    glBindAttribLocation(program_, 3, "a_fog_depth");
     glLinkProgram(program_);
     glDeleteShader(vs);
     glDeleteShader(fs);
@@ -188,7 +197,11 @@ bool Gles2Renderer::create_program(std::string &error) {
     alpha_test_function_ = glGetUniformLocation(program_, "u_alpha_test_function");
     alpha_test_reference_ = glGetUniformLocation(program_, "u_alpha_test_reference");
     alpha_test_mask_ = glGetUniformLocation(program_, "u_alpha_test_mask");
-    return mvp_ >= 0 && sampler_ >= 0 && texture_enabled_ >= 0 && uv_transform_ >= 0 && texture_function_ >= 0 && texture_alpha_ >= 0 && alpha_test_enabled_ >= 0 && alpha_test_function_ >= 0 && alpha_test_reference_ >= 0 && alpha_test_mask_ >= 0;
+    fog_enabled_ = glGetUniformLocation(program_, "u_fog_enabled");
+    fog_end_ = glGetUniformLocation(program_, "u_fog_end");
+    fog_scale_ = glGetUniformLocation(program_, "u_fog_scale");
+    fog_color_ = glGetUniformLocation(program_, "u_fog_color");
+    return mvp_ >= 0 && sampler_ >= 0 && texture_enabled_ >= 0 && uv_transform_ >= 0 && texture_function_ >= 0 && texture_alpha_ >= 0 && alpha_test_enabled_ >= 0 && alpha_test_function_ >= 0 && alpha_test_reference_ >= 0 && alpha_test_mask_ >= 0 && fog_enabled_ >= 0 && fog_end_ >= 0 && fog_scale_ >= 0 && fog_color_ >= 0;
 }
 
 bool Gles2Renderer::initialize(std::uint32_t width, std::uint32_t height, std::string &error) {
@@ -233,6 +246,7 @@ void Gles2Renderer::shutdown() {
     position_ = color_ = texcoord_ = mvp_ = sampler_ = texture_enabled_ = -1;
     uv_transform_ = texture_function_ = texture_alpha_ = -1;
     alpha_test_enabled_ = alpha_test_function_ = alpha_test_reference_ = alpha_test_mask_ = -1;
+    fog_enabled_ = fog_end_ = fog_scale_ = fog_color_ = -1;
 }
 
 bool Gles2Renderer::resize(std::uint32_t width, std::uint32_t height) {
@@ -716,6 +730,14 @@ bool Gles2Renderer::submit_impl(const DrawCall &draw, bool textured) {
         vertex.color[1] = static_cast<GLubyte>((rgba >> 8u) & 0xffu);
         vertex.color[2] = static_cast<GLubyte>((rgba >> 16u) & 0xffu);
         vertex.color[3] = static_cast<GLubyte>((rgba >> 24u) & 0xffu);
+        if (draw.fog.enabled && !draw.through) {
+            float view_position[4]{};
+            for (int row = 0; row < 4; ++row) {
+                for (int column = 0; column < 4; ++column)
+                    view_position[row] += view_world[column * 4 + row] * source.position[column];
+            }
+            vertex.fog_depth = std::abs(view_position[2]);
+        }
         vertices.push_back(vertex);
     }
 
@@ -743,6 +765,9 @@ bool Gles2Renderer::submit_impl(const DrawCall &draw, bool textured) {
         reinterpret_cast<const void *>(offsetof(GlesVertex, color)));
     glVertexAttribPointer(static_cast<GLuint>(texcoord_), 2, GL_FLOAT, GL_FALSE, sizeof(GlesVertex),
         reinterpret_cast<const void *>(offsetof(GlesVertex, texcoord)));
+    glEnableVertexAttribArray(3);
+    glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, sizeof(GlesVertex),
+        reinterpret_cast<const void *>(offsetof(GlesVertex, fog_depth)));
 
     glUniform1i(sampler_, 0);
     glUniform1i(texture_enabled_, textured && !draw.clear_mode ? 1 : 0);
@@ -753,6 +778,13 @@ bool Gles2Renderer::submit_impl(const DrawCall &draw, bool textured) {
     glUniform1i(alpha_test_function_, static_cast<GLint>(draw.alpha_test.function));
     glUniform1i(alpha_test_reference_, static_cast<GLint>(draw.alpha_test.reference & 0xffu));
     glUniform1i(alpha_test_mask_, static_cast<GLint>(draw.alpha_test.mask & 0xffu));
+    glUniform1i(fog_enabled_, draw.fog.enabled && !draw.through && !draw.clear_mode ? 1 : 0);
+    glUniform1f(fog_end_, draw.fog.end);
+    glUniform1f(fog_scale_, draw.fog.scale);
+    const std::uint32_t fog_rgba = draw.fog.color;
+    glUniform4f(fog_color_, static_cast<GLfloat>(fog_rgba & 0xffu) / 255.0f,
+        static_cast<GLfloat>((fog_rgba >> 8u) & 0xffu) / 255.0f,
+        static_cast<GLfloat>((fog_rgba >> 16u) & 0xffu) / 255.0f, 1.0f);
     if (textured) {
         glActiveTexture(GL_TEXTURE0);
         const GLuint selected_texture = pending_framebuffer_texture ? pending_framebuffer_texture : texture_;
