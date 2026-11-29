@@ -1,4 +1,5 @@
 #include "gles2_renderer.hpp"
+#include <GLES2/gl2ext.h>
 
 #include <span>
 #include <cstdint>
@@ -98,8 +99,8 @@ GLenum blend_equation(std::uint32_t equation) {
     switch (equation) {
     case 1u: return GL_FUNC_SUBTRACT;
     case 2u: return GL_FUNC_REVERSE_SUBTRACT;
-    case 3u: return GL_MIN;
-    case 4u: return GL_MAX;
+    case 3u: return GL_MIN_EXT;
+    case 4u: return GL_MAX_EXT;
     default: return GL_FUNC_ADD;
     }
 }
@@ -421,18 +422,18 @@ bool Gles2Renderer::submit(const DrawCall &draw, const psprecomp::GuestMemory &m
 
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, texture_);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER,
+        draw.texture.min_filter == 1u || draw.texture.min_filter == 3u ? GL_LINEAR : GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER,
+        draw.texture.mag_filter == 1u ? GL_LINEAR : GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S,
+        draw.texture.wrap_s == 1u ? GL_REPEAT : GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T,
+        draw.texture.wrap_t == 1u ? GL_REPEAT : GL_CLAMP_TO_EDGE);
     if (!texture_key_valid_ || key != texture_key_) {
         std::vector<std::uint32_t> pixels;
         if (!decode_gles2_texture(draw.texture, texels.data(), texels.size(),
                 clut.empty() ? nullptr : clut.data(), clut.size(), pixels)) return false;
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER,
-            draw.texture.min_filter == 1u || draw.texture.min_filter == 3u ? GL_LINEAR : GL_NEAREST);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER,
-            draw.texture.mag_filter == 1u ? GL_LINEAR : GL_NEAREST);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S,
-            draw.texture.wrap_s == 1u ? GL_REPEAT : GL_CLAMP_TO_EDGE);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T,
-            draw.texture.wrap_t == 1u ? GL_REPEAT : GL_CLAMP_TO_EDGE);
         glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, draw.texture.width, draw.texture.height,
             0, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
