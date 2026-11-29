@@ -4,6 +4,7 @@
 #include <span>
 #include <cstring>
 #include <cstdint>
+#include <cmath>
 
 #include <array>
 #include <cstddef>
