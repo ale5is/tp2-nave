@@ -8,6 +8,7 @@ This directory contains a separate GLES2 backend against Yakumo's existing
 - GLES2 shader compile/link with driver logs on failure.
 - Streaming vertex and index buffers; raw GPU-decode draws are rejected explicitly.
 - PSP sprite pairs expanded to two triangles with GE flat-attribute semantics.
+- PSP-native DXT1/3/5 block decoding, including index-first color blocks, DXT1 transparent mode, DXT3 explicit alpha and DXT5 interpolated alpha. DXT5's PSP alpha byte ordering follows the independent psprecomp reference implementation and still needs comparison with an MHP3rd-captured texture. Swizzled DXT remains rejected until its layout is established.
 - CPU texture decoding for RGBA5650/5551/4444/8888 and CLUT4/8/16/32.
 - PSP-native DXT1/3/5 block decoding, including index-first color blocks, DXT1 transparent mode, DXT3 explicit alpha and DXT5 interpolated alpha. Swizzled DXT remains rejected until its layout is established.
 - Block-aligned PSP swizzle deswizzling and bounds-checked guest-memory snapshots.
