@@ -32,6 +32,7 @@ constexpr char kVertexShader[] =
     "attribute float a_fog_depth;\n"
     "attribute vec3 a_normal;\n"
     "uniform mat4 u_mvp;\n"
+    "uniform vec4 u_uv_transform;\n"
     "uniform mat4 u_world;\n"
     "uniform int u_lighting_enabled;\n"
     "uniform vec4 u_global_ambient;\n"
