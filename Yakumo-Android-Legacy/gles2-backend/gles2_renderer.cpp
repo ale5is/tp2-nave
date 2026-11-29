@@ -308,6 +308,9 @@ void Gles2Renderer::shutdown() {
     if (texture_) glDeleteTextures(1, &texture_);
     if (display_texture_) glDeleteTextures(1, &display_texture_);
     index_buffer_ = vertex_buffer_ = program_ = texture_ = display_texture_ = 0;
+    display_texture_allocated_ = false;
+    display_source_.clear();
+    display_pixels_.clear();
     texture_key_valid_ = false;
     destroy_render_targets();
     has_last_target_ = false;
@@ -719,12 +722,11 @@ void Gles2Renderer::present_render_target(const psprecomp::GuestMemory *memory) 
             return;
         }
 
-        std::vector<std::uint8_t> source(static_cast<std::size_t>(byte_count));
-        memory->copy_out(display_target_address_, std::span<std::uint8_t>(source));
-        std::vector<std::uint32_t> pixels;
-        if (!decode_gles2_display_framebuffer(source.data(), source.size(),
+        display_source_.resize(static_cast<std::size_t>(byte_count));
+        memory->copy_out(display_target_address_, std::span<std::uint8_t>(display_source_));
+        if (!decode_gles2_display_framebuffer(display_source_.data(), display_source_.size(),
                 kDisplayWidth, kDisplayHeight, display_target_stride_,
-                display_target_format_, pixels)) {
+                display_target_format_, display_pixels_)) {
             set_error("Unable to decode PSP main-memory display framebuffer");
             return;
         }
@@ -740,13 +742,18 @@ void Gles2Renderer::present_render_target(const psprecomp::GuestMemory *memory) 
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, kDisplayWidth, kDisplayHeight,
-            0, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+        if (!display_texture_allocated_) {
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, kDisplayWidth, kDisplayHeight,
+                0, GL_RGBA, GL_UNSIGNED_BYTE, display_pixels_.data());
+        } else {
+            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, kDisplayWidth, kDisplayHeight,
+                GL_RGBA, GL_UNSIGNED_BYTE, display_pixels_.data());
+        }
         if (glGetError() != GL_NO_ERROR) {
             set_error("GLES2 upload failed for PSP main-memory display framebuffer");
             return;
         }
+        display_texture_allocated_ = true;
         present_texture = display_texture_;
     } else {
         return;
