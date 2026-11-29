@@ -1,6 +1,8 @@
 #pragma once
 
 #include "ge_state.hpp"
+#include "gles2_texture_decode.hpp"
+#include "guest_memory.hpp"
 
 #include <GLES2/gl2.h>
 #include <cstdint>
@@ -19,6 +21,7 @@ public:
     void shutdown();
     bool resize(std::uint32_t width, std::uint32_t height);
     bool submit(const DrawCall &draw);
+    bool submit(const DrawCall &draw, const psprecomp::GuestMemory &memory);
     void begin_frame();
     void end_frame();
 
@@ -33,9 +36,18 @@ private:
     GLuint program_{};
     GLint position_{-1};
     GLint color_{-1};
+    GLint texcoord_{-1};
     GLint mvp_{-1};
+    GLint sampler_{-1};
+    GLint texture_enabled_{-1};
+    GLint uv_transform_{-1};
+    GLint texture_function_{-1};
+    GLint texture_alpha_{-1};
     GLuint vertex_buffer_{};
     GLuint index_buffer_{};
+    GLuint texture_{};
+    std::uint64_t texture_key_{};
+    bool texture_key_valid_{};
     std::uint32_t width_{480};
     std::uint32_t height_{272};
     std::string last_error_;
