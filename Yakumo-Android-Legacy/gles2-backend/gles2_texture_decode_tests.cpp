@@ -102,6 +102,45 @@ int main() {
         "PSP DXT block layout is independent of GE swizzle flag");
     t.swizzled = false;
 
-    std::cout << (failures == 0 ? "PASS" : "FAIL") << ": GLES2 texture decoder (" << failures << " failures)\n";
+
+    const std::array<std::uint8_t, 12> display_5650{
+        0x1f, 0x00, 0xe0, 0x07, 0xaa, 0xbb,
+        0x00, 0xf8, 0x1f, 0x00, 0xcc, 0xdd};
+    expect(decode_gles2_display_framebuffer(
+        display_5650.data(), display_5650.size(), 2, 2, 3, 0, out),
+        "PSP display 5650 decode with padded stride");
+    expect(out == std::vector<std::uint32_t>{
+        0xff0000ffu, 0xff00ff00u, 0xffff0000u, 0xff0000ffu},
+        "PSP display 5650 row stride and channel order");
+
+    const std::array<std::uint8_t, 4> display_5551{0x1f, 0x80, 0x1f, 0x00};
+    expect(decode_gles2_display_framebuffer(
+        display_5551.data(), display_5551.size(), 2, 1, 2, 1, out),
+        "PSP display 5551 decode");
+    expect(out == std::vector<std::uint32_t>{0xff0000ffu, 0x000000ffu},
+        "PSP display 5551 alpha bit");
+
+    const std::array<std::uint8_t, 4> display_4444{0x0f, 0xf0, 0x00, 0x00};
+    expect(decode_gles2_display_framebuffer(
+        display_4444.data(), display_4444.size(), 2, 1, 2, 2, out),
+        "PSP display 4444 decode");
+    expect(out == std::vector<std::uint32_t>{0xff0000ffu, 0x00000000u},
+        "PSP display 4444 alpha nibble");
+
+    const std::array<std::uint8_t, 8> display_8888{
+        0x11, 0x22, 0x33, 0x44, 0xaa, 0xbb, 0xcc, 0xdd};
+    expect(decode_gles2_display_framebuffer(
+        display_8888.data(), display_8888.size(), 1, 1, 2, 3, out),
+        "PSP display 8888 decode");
+    expect(out == std::vector<std::uint32_t>{0x44332211u},
+        "PSP display 8888 preserves guest RGBA byte order");
+    expect(!decode_gles2_display_framebuffer(
+        display_5650.data(), display_5650.size(), 4, 2, 3, 0, out),
+        "PSP display width greater than stride rejected");
+    expect(!decode_gles2_display_framebuffer(
+        display_5650.data(), 2, 2, 2, 2, 0, out),
+        "short PSP display framebuffer rejected");
+
+    std::cout << (failures == 0 ? "PASS" : "FAIL") << ": GLES2 texture and display decoder (" << failures << " failures)\n";
     return failures == 0 ? 0 : 1;
 }
