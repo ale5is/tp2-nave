@@ -267,4 +267,46 @@ bool decode_gles2_texture(
     return true;
 }
 
+
+bool decode_gles2_display_framebuffer(
+    const std::uint8_t *source,
+    std::size_t source_bytes,
+    std::uint32_t width,
+    std::uint32_t height,
+    std::uint32_t stride,
+    std::uint32_t pixel_format,
+    std::vector<std::uint32_t> &rgba) {
+    if (source == nullptr || width == 0u || height == 0u || width > stride ||
+        width > 4096u || height > 4096u || stride > 4096u || pixel_format > 3u)
+        return false;
+
+    const std::uint32_t bytes_per_pixel = pixel_format == 3u ? 4u : 2u;
+    const std::uint64_t required =
+        static_cast<std::uint64_t>(stride) * height * bytes_per_pixel;
+    const std::uint64_t pixel_count = static_cast<std::uint64_t>(width) * height;
+    if (required > source_bytes || required > 16u * 1024u * 1024u ||
+        pixel_count > std::numeric_limits<std::size_t>::max())
+        return false;
+
+    rgba.resize(static_cast<std::size_t>(pixel_count));
+    for (std::uint32_t y = 0u; y < height; ++y) {
+        const std::uint8_t *row = source +
+            static_cast<std::size_t>(y) * stride * bytes_per_pixel;
+        for (std::uint32_t x = 0u; x < width; ++x) {
+            std::uint32_t color = 0u;
+            if (pixel_format == 3u) {
+                color = read_u32(row + static_cast<std::size_t>(x) * 4u);
+            } else {
+                const auto value = static_cast<std::uint16_t>(
+                    read_u16(row + static_cast<std::size_t>(x) * 2u));
+                if (pixel_format == 0u) color = expand_5650(value);
+                else if (pixel_format == 1u) color = expand_5551(value);
+                else color = expand_4444(value);
+            }
+            rgba[static_cast<std::size_t>(y) * width + x] = color;
+        }
+    }
+    return true;
+}
+
 } // namespace mhp3rd::gpu
