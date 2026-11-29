@@ -247,6 +247,7 @@ void Gles2Renderer::destroy_render_targets() {
         if (target.framebuffer) glDeleteFramebuffers(1, &target.framebuffer);
         if (target.depth_buffer) glDeleteRenderbuffers(1, &target.depth_buffer);
         if (target.color_texture) glDeleteTextures(1, &target.color_texture);
+        if (target.sample_texture) glDeleteTextures(1, &target.sample_texture);
     }
     render_targets_.clear();
 }
@@ -315,6 +316,38 @@ bool Gles2Renderer::bind_render_target(const DrawCall &draw) {
     last_target_address_ = address;
     has_last_target_ = true;
     return glGetError() == GL_NO_ERROR;
+}
+
+GLuint Gles2Renderer::framebuffer_texture_for(const DrawCall &draw) {
+    const auto found = render_targets_.find(draw.texture.address);
+    if (found == render_targets_.end() || draw.texture.width == 0u ||
+        draw.texture.height == 0u || draw.texture.width > width_ ||
+        draw.texture.height > height_) return 0u;
+
+    RenderTarget &target = found->second;
+    if (!target.framebuffer || !target.color_texture) return 0u;
+    if (!target.sample_texture) glGenTextures(1, &target.sample_texture);
+    if (!target.sample_texture) return 0u;
+
+    glBindFramebuffer(GL_FRAMEBUFFER, target.framebuffer);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, target.sample_texture);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER,
+        draw.texture.min_filter == 1u || draw.texture.min_filter == 3u ? GL_LINEAR : GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER,
+        draw.texture.mag_filter == 1u ? GL_LINEAR : GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S,
+        draw.texture.wrap_s == 1u ? GL_REPEAT : GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T,
+        draw.texture.wrap_t == 1u ? GL_REPEAT : GL_CLAMP_TO_EDGE);
+
+    if (target.sample_serial != target.draw_serial) {
+        glCopyTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 0, 0,
+            static_cast<GLsizei>(width_), static_cast<GLsizei>(height_), 0);
+        if (glGetError() != GL_NO_ERROR) return 0u;
+        target.sample_serial = target.draw_serial;
+    }
+    return target.sample_texture;
 }
 
 void Gles2Renderer::present_render_target() {
@@ -465,7 +498,12 @@ bool Gles2Renderer::submit_impl(const DrawCall &draw, bool textured) {
     glUniform1i(alpha_test_function_, static_cast<GLint>(draw.alpha_test.function));
     glUniform1i(alpha_test_reference_, static_cast<GLint>(draw.alpha_test.reference & 0xffu));
     glUniform1i(alpha_test_mask_, static_cast<GLint>(draw.alpha_test.mask & 0xffu));
-    if (textured) { glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, texture_); }
+    if (textured) {
+        glActiveTexture(GL_TEXTURE0);
+        const GLuint selected_texture = framebuffer_sample_texture_ ? framebuffer_sample_texture_ : texture_;
+        framebuffer_sample_texture_ = 0u;
+        glBindTexture(GL_TEXTURE_2D, selected_texture);
+    }
     if (draw.clear_mode) {
         glEnable(GL_DEPTH_TEST);
         glDepthMask((draw.clear_flags & 4u) != 0u ? GL_TRUE : GL_FALSE);
@@ -547,6 +585,10 @@ bool Gles2Renderer::submit_impl(const DrawCall &draw, bool textured) {
     const GLenum result = glGetError();
     glBindBuffer(GL_ARRAY_BUFFER, 0);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+    if (has_last_target_) {
+        const auto target = render_targets_.find(last_target_address_);
+        if (target != render_targets_.end()) ++target->second.draw_serial;
+    }
     return result == GL_NO_ERROR;
 }
 
@@ -554,6 +596,9 @@ bool Gles2Renderer::submit_impl(const DrawCall &draw, bool textured) {
 bool Gles2Renderer::submit(const DrawCall &draw, const psprecomp::GuestMemory &memory) {
     if (!draw.texture.enabled || draw.clear_mode) return submit_impl(draw, false);
     if (!ready() || !draw.texture.width || !draw.texture.height) return false;
+    if (!bind_render_target(draw)) return false;
+    framebuffer_sample_texture_ = framebuffer_texture_for(draw);
+    if (framebuffer_sample_texture_) return submit_impl(draw, true);
     std::uint32_t bits = 0u;
     switch (draw.texture.format) {
     case TextureFormat::Rgba5650:
