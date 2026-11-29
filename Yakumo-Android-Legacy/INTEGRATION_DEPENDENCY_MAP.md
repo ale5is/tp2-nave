@@ -109,9 +109,10 @@ Mali-450 runtime validation.
   integration must leave `GeState::set_raw_vertices(false)` as the default
   and must not enable Vulkan's `gpu_decode()` or `skinning_replay()`.
   Software-decoded vertices are required.
-- DXT1/3/5 compressed texture decoding is not implemented in the GLES2
-  decoder; these formats are rejected. The target game uses DXT textures, so
-  this is a gameplay-critical gap, not an optional enhancement.
+- DXT1/3/5 compressed texture decoding now has a PSP-native CPU implementation
+  and synthetic regression tests. Swizzled DXT remains deliberately rejected
+  until its exact memory layout is established; the decoder still needs
+  validation against captured game textures.
 - Exact PSP blend behavior is incomplete, especially distinct fixed source
   and destination colors; GLES2 exposes one blend constant in the core path.
 - Main-RAM movie framebuffer upload, full UI/ImGui backend, SDL3 Android
@@ -128,6 +129,6 @@ does not certify any of those runtime properties.
 
 ## Estado al 2026-11-28
 
-Implementado en este repositorio: backend GLES2 parcial, decoder de texturas, bridge GE, selección de framebuffer, readback/transferencias, guard RAII y método `execute_display_list` que informa fallos del backend. El APK de diagnóstico comprueba EGL/GLES2.
+Implementado en este repositorio: backend GLES2 parcial, decoder de texturas lineales y DXT1/3/5, pruebas sintéticas DXT, bridge GE, selección de framebuffer, readback/transferencias, guard RAII y método `execute_display_list` que informa fallos del backend. El APK de diagnóstico comprueba EGL/GLES2.
 
 Pendiente: integración del bridge en el HLE upstream, ciclo de vida EGL dentro de la aplicación Yakumo, reemplazo de la dependencia Vulkan/UI, port completo de dependencias y validación real en el Philips. El APK actual sigue siendo una sonda, no el juego.
