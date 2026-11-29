@@ -61,6 +61,20 @@ int main() {
     expect(out.size() == 16u && out.front() == 0xff0000ffu && out.back() == 0xff0000ffu,
         "PSP DXT1 index-first block and RGB565 endpoint order");
 
+    const std::array<std::uint8_t, 16> dxt1_two_blocks{
+        0x00, 0x00, 0x00, 0x00, 0x1f, 0x00, 0xe0, 0x07,
+        0x00, 0x00, 0x00, 0x00, 0xe0, 0x07, 0x1f, 0x00};
+    t.width = 5;
+    t.height = 4;
+    t.buffer_width = 8;
+    expect(decode_gles2_texture(t, dxt1_two_blocks.data(), dxt1_two_blocks.size(), nullptr, 0, out),
+        "PSP DXT1 multi-block row decode");
+    expect(out.size() == 20u && out[0] == 0xff0000ffu && out[4] == 0xff00ff00u,
+        "PSP DXT1 block-row stride and clipped edge");
+    t.width = 4;
+    t.height = 4;
+    t.buffer_width = 4;
+
     const std::array<std::uint8_t, 8> dxt1_transparent{
         0xff, 0xff, 0xff, 0xff, 0x1f, 0x00, 0xff, 0xff};
     expect(decode_gles2_texture(t, dxt1_transparent.data(), dxt1_transparent.size(), nullptr, 0, out),
