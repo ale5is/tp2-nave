@@ -1031,21 +1031,33 @@ bool Gles2Renderer::submit(const DrawCall &draw, const psprecomp::GuestMemory &m
     framebuffer_sample_uv_transform_valid_ = false;
     framebuffer_sample_texture_ = framebuffer_texture_for(draw, memory);
     if (framebuffer_sample_texture_) return submit_impl(draw, true);
-    std::uint32_t bits = 0u;
-    switch (draw.texture.format) {
-    case TextureFormat::Rgba5650:
-    case TextureFormat::Rgba5551:
-    case TextureFormat::Rgba4444:
-    case TextureFormat::Clut16: bits = 16u; break;
-    case TextureFormat::Rgba8888:
-    case TextureFormat::Clut32: bits = 32u; break;
-    case TextureFormat::Clut8: bits = 8u; break;
-    case TextureFormat::Clut4: bits = 4u; break;
-    default: return false;
+    std::uint64_t texel_size = 0u;
+    if (draw.texture.format == TextureFormat::Dxt1 ||
+        draw.texture.format == TextureFormat::Dxt3 ||
+        draw.texture.format == TextureFormat::Dxt5) {
+        const std::uint64_t buffer_width =
+            std::max<std::uint32_t>(draw.texture.buffer_width, draw.texture.width);
+        const std::uint64_t blocks_per_row = (buffer_width + 3u) / 4u;
+        const std::uint64_t block_rows = (static_cast<std::uint64_t>(draw.texture.height) + 3u) / 4u;
+        const std::uint64_t block_bytes = draw.texture.format == TextureFormat::Dxt1 ? 8u : 16u;
+        texel_size = blocks_per_row * block_rows * block_bytes;
+    } else {
+        std::uint32_t bits = 0u;
+        switch (draw.texture.format) {
+        case TextureFormat::Rgba5650:
+        case TextureFormat::Rgba5551:
+        case TextureFormat::Rgba4444:
+        case TextureFormat::Clut16: bits = 16u; break;
+        case TextureFormat::Rgba8888:
+        case TextureFormat::Clut32: bits = 32u; break;
+        case TextureFormat::Clut8: bits = 8u; break;
+        case TextureFormat::Clut4: bits = 4u; break;
+        default: return false;
+        }
+        const std::uint64_t row_bytes =
+            (static_cast<std::uint64_t>(std::max<std::uint32_t>(draw.texture.buffer_width, draw.texture.width)) * bits + 7u) / 8u;
+        texel_size = row_bytes * draw.texture.height;
     }
-    const std::uint64_t row_bytes =
-        (static_cast<std::uint64_t>(std::max<std::uint32_t>(draw.texture.buffer_width, draw.texture.width)) * bits + 7u) / 8u;
-    const std::uint64_t texel_size = row_bytes * draw.texture.height;
     if (!texel_size || texel_size > 8u * 1024u * 1024u ||
         !memory.contains(draw.texture.address, static_cast<std::size_t>(texel_size))) return false;
     std::vector<std::uint8_t> texels(static_cast<std::size_t>(texel_size));
