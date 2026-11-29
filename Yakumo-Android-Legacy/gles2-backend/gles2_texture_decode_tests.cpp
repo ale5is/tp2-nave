@@ -32,10 +32,10 @@ int main() {
     const std::array<std::uint8_t, 4> rgba4444{0x0f, 0xf0, 0x00, 0x00};
     t.format = TextureFormat::Rgba4444;
     expect(decode_gles2_texture(t, rgba4444.data(), rgba4444.size(), nullptr, 0, out), "4444 decode");
-    expect(out == std::vector<std::uint32_t>{0x000000ffu, 0x00000000u}, "4444 alpha expansion");
+    expect(out == std::vector<std::uint32_t>{0xff0000ffu, 0x00000000u}, "4444 alpha expansion");
 
     const std::array<std::uint8_t, 2> indices{0x10, 0x00};
-    const std::array<std::uint8_t, 8> palette{0x00,0x00,0xff,0xff, 0x1f,0x00,0xe0,0x07};
+    const std::array<std::uint8_t, 8> palette{0xff,0x00,0x00,0xff, 0x00,0xff,0x00,0xff};
     t.width = 2;
     t.buffer_width = 2;
     t.format = TextureFormat::Clut4;
