@@ -40,13 +40,16 @@ private:
         std::uint64_t draw_serial{};
         std::uint64_t sample_serial{};
         bool sample_valid{};
+        bool guest_words_valid{};
+        std::vector<std::uint32_t> guest_words;
         std::uint32_t stride{512};
         std::uint32_t format{3};
     };
-    bool bind_render_target(const mhp3rd::gpu::DrawCall &draw);
+    bool bind_render_target(const mhp3rd::gpu::DrawCall &draw, const psprecomp::GuestMemory *memory = nullptr);
     void destroy_render_targets();
     void present_render_target();
-    GLuint framebuffer_texture_for(const DrawCall &draw);
+    GLuint framebuffer_texture_for(const DrawCall &draw, const psprecomp::GuestMemory &memory);
+    bool snapshot_guest_words(RenderTarget &target, std::uint32_t address, const psprecomp::GuestMemory &memory);
     void set_error(const char *operation);
 
     GLuint program_{};
@@ -67,6 +70,8 @@ private:
     GLuint index_buffer_{};
     GLuint texture_{};
     GLuint framebuffer_sample_texture_{};
+    GLfloat framebuffer_sample_uv_transform_[4]{};
+    bool framebuffer_sample_uv_transform_valid_{};
     std::uint64_t texture_key_{};
     bool texture_key_valid_{};
     std::uint32_t width_{480};
