@@ -2,10 +2,37 @@
 
 #include "gles2_renderer.hpp"
 
+#include <utility>
+
 namespace mhp3rd::gpu {
 
 class Gles2RenderBridge {
 public:
+    class ScopedAttachment {
+    public:
+        ScopedAttachment() = default;
+        explicit ScopedAttachment(Gles2RenderBridge &bridge) : bridge_(&bridge) {}
+        ~ScopedAttachment() { reset(); }
+        ScopedAttachment(const ScopedAttachment &) = delete;
+        ScopedAttachment &operator=(const ScopedAttachment &) = delete;
+        ScopedAttachment(ScopedAttachment &&other) noexcept : bridge_(std::exchange(other.bridge_, nullptr)) {}
+        ScopedAttachment &operator=(ScopedAttachment &&other) noexcept {
+            if (this != &other) {
+                reset();
+                bridge_ = std::exchange(other.bridge_, nullptr);
+            }
+            return *this;
+        }
+        void reset() noexcept {
+            if (bridge_ != nullptr) {
+                bridge_->detach();
+                bridge_ = nullptr;
+            }
+        }
+    private:
+        Gles2RenderBridge *bridge_{};
+    };
+
     Gles2RenderBridge() = default;
     ~Gles2RenderBridge();
     Gles2RenderBridge(const Gles2RenderBridge &) = delete;
@@ -13,6 +40,10 @@ public:
 
     bool initialize(std::uint32_t width, std::uint32_t height, std::string &error);
     void attach(GeState &ge, psprecomp::GuestMemory &memory);
+    [[nodiscard]] ScopedAttachment scoped_attach(GeState &ge, psprecomp::GuestMemory &memory) {
+        attach(ge, memory);
+        return ScopedAttachment(*this);
+    }
     [[nodiscard]] const std::string &last_transfer_error() const noexcept { return transfer_error_; }
     void detach();
     void shutdown();
