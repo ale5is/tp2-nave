@@ -13,8 +13,11 @@ This directory contains a separate GLES2 backend against Yakumo's existing
 - GLES2 texture upload with a last-texture upload cache, UV scale/offset and texture functions (modulate, decal, blend, replace, add).
 - Alpha test with PSP comparison functions and reference mask.
 - Basic PSP depth compare/write, culling and blend factors/equations.
-- `Gles2RenderBridge` installs a `GeState` draw sink and submits draws against a
-  `GuestMemory` reference. Detach it before either referenced object is destroyed.
+- `Gles2RenderBridge` installs draw and GE block-transfer sinks. Block transfers
+  snapshot the full source rectangle before writing rows, preserving overlapping
+  source/destination copies; invalid ranges and transfers over 16 MiB are rejected
+  and exposed through `last_transfer_error()`. Detach it before either referenced
+  object is destroyed.
 - PSP through-mode coordinate conversion for a 480x272 target, frame clear/flush and resize.
 
 ## Remaining work
