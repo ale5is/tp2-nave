@@ -61,3 +61,29 @@ The successful build is a diagnostic probe only: it contains no Yakumo runtime,
 SDL, Vulkan replacement, game code or assets. Its expected blue screen is an
 intentional clear color; the meaningful results are the `YakumoGLES2Probe`
 logcat lines. The APK has not yet been run on the Philips MT5861.
+
+## First HLE wiring patch (pinned upstream)
+
+A source patch is maintained at
+`../patches/0001-hle-gles2-display.patch`. It targets the pinned
+`profiles/mhp3rd/host/hle/hle_media.cpp` revision and performs the first
+runtime handoff:
+
+- Adds a `Gles2RenderBridge` owner to `MediaState`.
+- Uses the GE CPU vertex path (raw GPU vertex decode/skinning replay disabled).
+- Installs the GLES2 draw and checked block-transfer sinks while a display
+  list executes, then detaches them safely.
+- Starts a frame at the first GE list and presents the selected PSP framebuffer
+  from `sceDisplaySetFrameBuf`, including the main-RAM upload path.
+- Makes the GLES2 and Vulkan renderer compile-time choices mutually exclusive.
+
+The patch's context was checked against the exact pinned upstream source.
+It is an integration patch, not proof that the complete Android app builds:
+the platform must create an EGL ES2 context before `register_media()`, link
+the GLES2 backend into the host target, and define
+`MHP3RD_HAS_GLES2_RENDERER` without defining `MHP3RD_HAS_RENDERER`.
+
+This first HLE path intentionally omits Vulkan-only UI, photo/free-camera,
+frame interpolation, GPU raw-vertex decode and Vulkan presentation hooks.
+The Android SDL/EGL lifecycle, input mapping, audio sink and final APK target
+still need integration. It is not yet a playable game build.
