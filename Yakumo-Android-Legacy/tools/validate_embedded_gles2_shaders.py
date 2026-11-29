@@ -12,17 +12,14 @@ from pathlib import Path
 
 def extract_shader(source: str, symbol: str) -> str:
     match = re.search(
-        rf"constexpr\s+char\s+{re.escape(symbol)}\[\]\s*=\s*(.*?);",
+        rf'constexpr\s+char\s+{re.escape(symbol)}\[\]\s*=\s*((?:\s*"(?:\\.|[^"\\])*"\s*)+);',
         source,
         flags=re.DOTALL,
     )
     if match is None:
-        raise RuntimeError(f"Could not find embedded shader {symbol}")
+        raise RuntimeError(f"Could not find embedded shader string literals for {symbol}")
     literals = re.findall(r'"(?:\\.|[^"\\])*"', match.group(1))
-    if not literals:
-        raise RuntimeError(f"No C++ string literals found for {symbol}")
     return "".join(ast.literal_eval(literal) for literal in literals)
-
 
 def main() -> int:
     if len(sys.argv) != 3:
