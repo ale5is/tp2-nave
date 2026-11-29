@@ -39,6 +39,7 @@ private:
         GLuint sample_texture{};
         std::uint64_t draw_serial{};
         std::uint64_t sample_serial{};
+        bool sample_valid{};
         std::uint32_t stride{512};
         std::uint32_t format{3};
     };
