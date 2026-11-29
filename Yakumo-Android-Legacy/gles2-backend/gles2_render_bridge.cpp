@@ -141,7 +141,7 @@ void Gles2RenderBridge::shutdown() {
 }
 
 void Gles2RenderBridge::begin_frame() { renderer_.begin_frame(); }
-void Gles2RenderBridge::end_frame(const psprecomp::GuestMemory *memory) { renderer_.end_frame(memory); }
+bool Gles2RenderBridge::end_frame(const psprecomp::GuestMemory *memory) { return renderer_.end_frame(memory); }
 bool Gles2RenderBridge::resize(std::uint32_t width, std::uint32_t height) {
     return renderer_.resize(width, height);
 }
