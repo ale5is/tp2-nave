@@ -21,23 +21,72 @@ struct GlesVertex {
     GLubyte color[4];
     GLfloat texcoord[2];
     GLfloat fog_depth;
+    GLfloat normal[3];
 };
 
 constexpr char kVertexShader[] =
     "attribute vec4 a_position;\n"
     "attribute vec4 a_color;\n"
     "attribute vec2 a_texcoord;\n"
-    "uniform mat4 u_mvp;\n"
-    "varying vec4 v_color;\n"
-    "varying vec2 v_texcoord;\n"
     "attribute float a_fog_depth;\n"
+    "attribute vec3 a_normal;\n"
+    "uniform mat4 u_mvp;\n"
+    "uniform mat4 u_world;\n"
+    "uniform int u_lighting_enabled;\n"
+    "uniform vec4 u_global_ambient;\n"
+    "uniform vec4 u_material_ambient;\n"
+    "uniform vec4 u_material_diffuse;\n"
+    "uniform vec4 u_material_specular;\n"
+    "uniform vec4 u_material_emissive;\n"
+    "uniform vec4 u_material_flags;\n"
+    "uniform vec4 u_light_position[4];\n"
+    "uniform vec4 u_light_direction[4];\n"
+    "uniform vec4 u_light_attenuation[4];\n"
+    "uniform vec4 u_light_spot[4];\n"
+    "uniform vec4 u_light_ambient[4];\n"
+    "uniform vec4 u_light_diffuse[4];\n"
+    "uniform vec4 u_light_specular[4];\n"
+    "varying vec4 v_color;\n"
+    "varying vec3 v_specular;\n"
+    "varying vec2 v_texcoord;\n"
     "varying float v_fog_depth;\n"
-    "uniform vec4 u_uv_transform;\n"
-    "void main(){ gl_Position=u_mvp*a_position; v_color=a_color; v_texcoord=a_texcoord*u_uv_transform.xy+u_uv_transform.zw; v_fog_depth=a_fog_depth; }\n";
+    "float material_bit(float mask,float bit){ return mod(floor(mask/exp2(bit)),2.0); }\n"
+    "void main(){\n"
+    " vec4 position=vec4(a_position.xyz,1.0);\n"
+    " vec4 world_position=u_world*position;\n"
+    " v_color=a_color; v_specular=vec3(0.0);\n"
+    " if(u_lighting_enabled!=0){\n"
+    "  bool has_color=u_material_flags.x>0.5; float mask=u_material_flags.y;\n"
+    "  vec4 ma=(has_color && material_bit(mask,0.0)>0.5)?a_color:u_material_ambient;\n"
+    "  vec3 md=(has_color && material_bit(mask,1.0)>0.5)?a_color.rgb:u_material_diffuse.rgb;\n"
+    "  vec3 ms=(has_color && material_bit(mask,2.0)>0.5)?a_color.rgb:u_material_specular.rgb;\n"
+    "  vec3 n=mat3(u_world)*a_normal; float nl=dot(n,n); n=nl>0.0?n*inversesqrt(nl):vec3(0.0,0.0,1.0);\n"
+    "  if(u_material_specular.w>0.5)n=-n;\n"
+    "  vec3 sum=u_material_emissive.rgb+u_global_ambient.rgb*ma.rgb; vec3 specular=vec3(0.0);\n"
+    "  for(int i=0;i<4;i++){ vec4 lp=u_light_position[i]; if(lp.w<0.5)continue;\n"
+    "   vec4 ld=u_light_direction[i]; vec4 la=u_light_attenuation[i]; int type=int(ld.w+0.5); int kind=int(la.w+0.5);\n"
+    "   vec3 to_light=lp.xyz; float attenuation=1.0;\n"
+    "   if(type!=0){ to_light-=world_position.xyz; float distance_to_light=length(to_light);\n"
+    "    attenuation=clamp(1.0/max(la.x+la.y*distance_to_light+la.z*distance_to_light*distance_to_light,1e-20),0.0,1.0); }\n"
+    "   float light_length=dot(to_light,to_light); to_light=light_length>0.0?to_light*inversesqrt(light_length):vec3(0.0,0.0,1.0);\n"
+    "   if(type==2){ vec3 axis=dot(ld.xyz,ld.xyz)>0.0?normalize(ld.xyz):vec3(0.0,0.0,1.0); float angle=dot(axis,-to_light);\n"
+    "    attenuation*=angle>=u_light_spot[i].y?pow(max(angle,0.0),u_light_spot[i].x):0.0; }\n"
+    "   float ndotl=dot(n,to_light); float diffuse=max(ndotl,0.0);\n"
+    "   if(kind==2)diffuse=pow(diffuse,u_material_emissive.w);\n"
+    "   sum+=(u_light_ambient[i].rgb*ma.rgb+u_light_diffuse[i].rgb*md*diffuse)*attenuation;\n"
+    "   if(kind==1 && ndotl>=0.0){ vec3 half_vector=normalize(to_light+vec3(0.0,0.0,1.0));\n"
+    "    specular+=u_light_specular[i].rgb*ms*pow(max(dot(n,half_vector),0.0),u_material_emissive.w)*attenuation; }\n"
+    "  }\n"
+    "  if(u_material_diffuse.w>0.5)v_specular=clamp(specular,0.0,1.0); else sum+=specular;\n"
+    "  v_color=clamp(vec4(sum,u_global_ambient.a*ma.a),0.0,1.0);\n"
+    " }\n"
+    " gl_Position=u_mvp*a_position; v_texcoord=a_texcoord*u_uv_transform.xy+u_uv_transform.zw; v_fog_depth=a_fog_depth;\n"
+    "}\n";
 
 constexpr char kFragmentShader[] =
     "precision mediump float;\n"
     "varying vec4 v_color;\n"
+    "varying vec3 v_specular;\n"
     "varying vec2 v_texcoord;\n"
     "uniform sampler2D u_texture;\n"
     "uniform int u_texture_enabled;\n"
@@ -53,7 +102,7 @@ constexpr char kFragmentShader[] =
     "uniform vec4 u_fog_color;\n"
     "varying float v_fog_depth;\n"
     "float masked_alpha(float v,int mask){ float a=floor(v*255.0+0.5); float outv=0.0; for(int i=0;i<8;i++){ float bitv=exp2(float(i)); if(mod(floor(float(mask)/bitv),2.0)>0.5 && mod(floor(a/bitv),2.0)>0.5) outv+=bitv; } return outv; }\n"
-    "void main(){ vec4 c=v_color; if(u_texture_enabled!=0){ vec4 t=texture2D(u_texture,v_texcoord); if(u_texture_alpha==0)t.a=1.0; if(u_texture_function==0)c*=t; else if(u_texture_function==1)c=vec4(mix(c.rgb,t.rgb,t.a),c.a); else if(u_texture_function==2)c=vec4(mix(c.rgb,t.rgb,t.rgb),c.a*t.a); else if(u_texture_function==4)c=vec4(min(c.rgb+t.rgb,vec3(1.0)),c.a*t.a); else c=t; } if(u_alpha_test_enabled!=0){ float a=masked_alpha(c.a,u_alpha_test_mask); float r=masked_alpha(float(u_alpha_test_reference)/255.0,u_alpha_test_mask); bool pass=true; if(u_alpha_test_function==1)pass=false; else if(u_alpha_test_function==2)pass=(a==r); else if(u_alpha_test_function==3)pass=(a!=r); else if(u_alpha_test_function==4)pass=(a<r); else if(u_alpha_test_function==5)pass=(a<=r); else if(u_alpha_test_function==6)pass=(a>r); else if(u_alpha_test_function==7)pass=(a>=r); if(!pass)discard; } if(u_fog_enabled!=0){ float visibility=clamp((v_fog_depth+u_fog_end)*u_fog_scale,0.0,1.0); c.rgb=mix(u_fog_color.rgb,c.rgb,visibility); } gl_FragColor=c; }\n";
+    "void main(){ vec4 c=v_color; if(u_texture_enabled!=0){ vec4 t=texture2D(u_texture,v_texcoord); if(u_texture_alpha==0)t.a=1.0; if(u_texture_function==0)c*=t; else if(u_texture_function==1)c=vec4(mix(c.rgb,t.rgb,t.a),c.a); else if(u_texture_function==2)c=vec4(mix(c.rgb,t.rgb,t.rgb),c.a*t.a); else if(u_texture_function==4)c=vec4(min(c.rgb+t.rgb,vec3(1.0)),c.a*t.a); else c=t; } if(u_alpha_test_enabled!=0){ float a=masked_alpha(c.a,u_alpha_test_mask); float r=masked_alpha(float(u_alpha_test_reference)/255.0,u_alpha_test_mask); bool pass=true; if(u_alpha_test_function==1)pass=false; else if(u_alpha_test_function==2)pass=(a==r); else if(u_alpha_test_function==3)pass=(a!=r); else if(u_alpha_test_function==4)pass=(a<r); else if(u_alpha_test_function==5)pass=(a<=r); else if(u_alpha_test_function==6)pass=(a>r); else if(u_alpha_test_function==7)pass=(a>=r); if(!pass)discard; } c.rgb=min(c.rgb+v_specular,vec3(1.0)); if(u_fog_enabled!=0){ float visibility=clamp((v_fog_depth+u_fog_end)*u_fog_scale,0.0,1.0); c.rgb=mix(u_fog_color.rgb,c.rgb,visibility); } gl_FragColor=c; }\n";
 
 bool has_extension(const char *extensions, const char *wanted) {
     if (extensions == nullptr || wanted == nullptr || *wanted == '\0') return false;
@@ -169,6 +218,7 @@ bool Gles2Renderer::create_program(std::string &error) {
     glBindAttribLocation(program_, 1, "a_color");
     glBindAttribLocation(program_, 2, "a_texcoord");
     glBindAttribLocation(program_, 3, "a_fog_depth");
+    glBindAttribLocation(program_, 4, "a_normal");
     glLinkProgram(program_);
     glDeleteShader(vs);
     glDeleteShader(fs);
@@ -201,7 +251,22 @@ bool Gles2Renderer::create_program(std::string &error) {
     fog_end_ = glGetUniformLocation(program_, "u_fog_end");
     fog_scale_ = glGetUniformLocation(program_, "u_fog_scale");
     fog_color_ = glGetUniformLocation(program_, "u_fog_color");
-    return mvp_ >= 0 && sampler_ >= 0 && texture_enabled_ >= 0 && uv_transform_ >= 0 && texture_function_ >= 0 && texture_alpha_ >= 0 && alpha_test_enabled_ >= 0 && alpha_test_function_ >= 0 && alpha_test_reference_ >= 0 && alpha_test_mask_ >= 0 && fog_enabled_ >= 0 && fog_end_ >= 0 && fog_scale_ >= 0 && fog_color_ >= 0;
+    world_ = glGetUniformLocation(program_, "u_world");
+    lighting_enabled_ = glGetUniformLocation(program_, "u_lighting_enabled");
+    global_ambient_ = glGetUniformLocation(program_, "u_global_ambient");
+    material_ambient_ = glGetUniformLocation(program_, "u_material_ambient");
+    material_diffuse_ = glGetUniformLocation(program_, "u_material_diffuse");
+    material_specular_ = glGetUniformLocation(program_, "u_material_specular");
+    material_emissive_ = glGetUniformLocation(program_, "u_material_emissive");
+    material_flags_ = glGetUniformLocation(program_, "u_material_flags");
+    light_position_ = glGetUniformLocation(program_, "u_light_position[0]");
+    light_direction_ = glGetUniformLocation(program_, "u_light_direction[0]");
+    light_attenuation_ = glGetUniformLocation(program_, "u_light_attenuation[0]");
+    light_spot_ = glGetUniformLocation(program_, "u_light_spot[0]");
+    light_ambient_ = glGetUniformLocation(program_, "u_light_ambient[0]");
+    light_diffuse_ = glGetUniformLocation(program_, "u_light_diffuse[0]");
+    light_specular_ = glGetUniformLocation(program_, "u_light_specular[0]");
+    return mvp_ >= 0 && sampler_ >= 0 && texture_enabled_ >= 0 && uv_transform_ >= 0 && texture_function_ >= 0 && texture_alpha_ >= 0 && alpha_test_enabled_ >= 0 && alpha_test_function_ >= 0 && alpha_test_reference_ >= 0 && alpha_test_mask_ >= 0 && fog_enabled_ >= 0 && fog_end_ >= 0 && fog_scale_ >= 0 && fog_color_ >= 0 && world_ >= 0 && lighting_enabled_ >= 0 && global_ambient_ >= 0 && material_ambient_ >= 0 && material_diffuse_ >= 0 && material_specular_ >= 0 && material_emissive_ >= 0 && material_flags_ >= 0 && light_position_ >= 0 && light_direction_ >= 0 && light_attenuation_ >= 0 && light_spot_ >= 0 && light_ambient_ >= 0 && light_diffuse_ >= 0 && light_specular_ >= 0;
 }
 
 bool Gles2Renderer::initialize(std::uint32_t width, std::uint32_t height, std::string &error) {
@@ -247,6 +312,10 @@ void Gles2Renderer::shutdown() {
     uv_transform_ = texture_function_ = texture_alpha_ = -1;
     alpha_test_enabled_ = alpha_test_function_ = alpha_test_reference_ = alpha_test_mask_ = -1;
     fog_enabled_ = fog_end_ = fog_scale_ = fog_color_ = -1;
+    world_ = lighting_enabled_ = global_ambient_ = material_ambient_ = material_diffuse_ = -1;
+    material_specular_ = material_emissive_ = material_flags_ = -1;
+    light_position_ = light_direction_ = light_attenuation_ = light_spot_ = -1;
+    light_ambient_ = light_diffuse_ = light_specular_ = -1;
 }
 
 bool Gles2Renderer::resize(std::uint32_t width, std::uint32_t height) {
@@ -641,6 +710,9 @@ void Gles2Renderer::present_render_target() {
     glUniform1i(fog_enabled_, 0);
     glDisableVertexAttribArray(3);
     glVertexAttrib1f(3, 0.0f);
+    glDisableVertexAttribArray(4);
+    glVertexAttrib3f(4, 0.0f, 0.0f, 1.0f);
+    glUniform1i(lighting_enabled_, 0);
     glUniform1i(texture_function_, 3);
     glUniform1i(texture_alpha_, 1);
     glUniform1i(alpha_test_enabled_, 0);
@@ -744,6 +816,7 @@ bool Gles2Renderer::submit_impl(const DrawCall &draw, bool textured) {
             }
             vertex.fog_depth = view_position[2];
         }
+        std::copy(source.normal.begin(), source.normal.end(), vertex.normal);
         vertices.push_back(vertex);
     }
 
@@ -759,6 +832,59 @@ bool Gles2Renderer::submit_impl(const DrawCall &draw, bool textured) {
 
     glUseProgram(program_);
     glUniformMatrix4fv(mvp_, 1, GL_FALSE, mvp);
+    glUniformMatrix4fv(world_, 1, GL_FALSE, draw.world.data());
+    const bool lit = draw.lighting_enabled && !draw.through && !draw.clear_mode;
+    const auto unpack_color = [](std::uint32_t value, float alpha) {
+        return std::array<GLfloat, 4>{
+            static_cast<GLfloat>(value & 0xffu) / 255.0f,
+            static_cast<GLfloat>((value >> 8u) & 0xffu) / 255.0f,
+            static_cast<GLfloat>((value >> 16u) & 0xffu) / 255.0f, alpha};
+    };
+    const auto &lighting = draw.lighting;
+    const auto global_ambient = unpack_color(lighting.ambient_color,
+        static_cast<float>(lighting.ambient_alpha) / 255.0f);
+    const auto material_ambient = unpack_color(draw.material_color,
+        static_cast<float>(draw.material_color >> 24u) / 255.0f);
+    const auto material_diffuse = unpack_color(lighting.material_diffuse, static_cast<float>(lighting.mode));
+    const auto material_specular = unpack_color(lighting.material_specular, lighting.reverse_normals ? 1.0f : 0.0f);
+    const auto material_emissive = unpack_color(lighting.material_emissive, lighting.specular_power);
+    glUniform1i(lighting_enabled_, lit ? 1 : 0);
+    glUniform4fv(global_ambient_, 1, global_ambient.data());
+    glUniform4fv(material_ambient_, 1, material_ambient.data());
+    glUniform4fv(material_diffuse_, 1, material_diffuse.data());
+    glUniform4fv(material_specular_, 1, material_specular.data());
+    glUniform4fv(material_emissive_, 1, material_emissive.data());
+    const std::array<GLfloat, 4> material_flags{
+        draw.has_vertex_color ? 1.0f : 0.0f, static_cast<float>(lighting.material_update), 0.0f, 0.0f};
+    glUniform4fv(material_flags_, 1, material_flags.data());
+    std::array<GLfloat, 16> light_position{}, light_direction{}, light_attenuation{}, light_spot{};
+    std::array<GLfloat, 16> light_ambient{}, light_diffuse{}, light_specular{};
+    for (std::size_t i = 0; i < lighting.lights.size(); ++i) {
+        const auto &light = lighting.lights[i];
+        const std::size_t base = i * 4u;
+        light_position[base] = light.position[0]; light_position[base + 1u] = light.position[1];
+        light_position[base + 2u] = light.position[2]; light_position[base + 3u] = light.enabled ? 1.0f : 0.0f;
+        light_direction[base] = light.direction[0]; light_direction[base + 1u] = light.direction[1];
+        light_direction[base + 2u] = light.direction[2]; light_direction[base + 3u] = static_cast<float>(light.type);
+        light_attenuation[base] = light.attenuation[0]; light_attenuation[base + 1u] = light.attenuation[1];
+        light_attenuation[base + 2u] = light.attenuation[2]; light_attenuation[base + 3u] = static_cast<float>(light.kind);
+        light_spot[base] = light.spot_exponent; light_spot[base + 1u] = light.spot_cutoff;
+        const auto ambient = unpack_color(light.ambient, 1.0f);
+        const auto diffuse = unpack_color(light.diffuse, 1.0f);
+        const auto specular = unpack_color(light.specular, 1.0f);
+        for (std::size_t channel = 0; channel < 4u; ++channel) {
+            light_ambient[base + channel] = ambient[channel];
+            light_diffuse[base + channel] = diffuse[channel];
+            light_specular[base + channel] = specular[channel];
+        }
+    }
+    glUniform4fv(light_position_, 4, light_position.data());
+    glUniform4fv(light_direction_, 4, light_direction.data());
+    glUniform4fv(light_attenuation_, 4, light_attenuation.data());
+    glUniform4fv(light_spot_, 4, light_spot.data());
+    glUniform4fv(light_ambient_, 4, light_ambient.data());
+    glUniform4fv(light_diffuse_, 4, light_diffuse.data());
+    glUniform4fv(light_specular_, 4, light_specular.data());
     glBindBuffer(GL_ARRAY_BUFFER, vertex_buffer_);
     glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(vertices.size() * sizeof(GlesVertex)),
         vertices.data(), GL_STREAM_DRAW);
@@ -774,6 +900,9 @@ bool Gles2Renderer::submit_impl(const DrawCall &draw, bool textured) {
     glEnableVertexAttribArray(3);
     glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, sizeof(GlesVertex),
         reinterpret_cast<const void *>(offsetof(GlesVertex, fog_depth)));
+    glEnableVertexAttribArray(4);
+    glVertexAttribPointer(4, 3, GL_FLOAT, GL_FALSE, sizeof(GlesVertex),
+        reinterpret_cast<const void *>(offsetof(GlesVertex, normal)));
 
     glUniform1i(sampler_, 0);
     glUniform1i(texture_enabled_, textured && !draw.clear_mode ? 1 : 0);
