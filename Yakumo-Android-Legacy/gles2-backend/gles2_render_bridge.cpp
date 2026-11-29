@@ -97,6 +97,12 @@ void Gles2RenderBridge::attach(GeState &ge, psprecomp::GuestMemory &memory) {
     });
     ge_->set_transfer_sink([this, &memory](const BlockTransfer &transfer) {
         try {
+            if (renderer_.has_framebuffer_for_address(transfer.source) &&
+                !renderer_.read_back_framebuffer(transfer.source, memory)) {
+                const std::string detail = renderer_.last_error();
+                throw std::runtime_error(detail.empty() ?
+                    "Unable to read back the GE transfer source framebuffer" : detail);
+            }
             copy_block_transfer(transfer, memory);
             transfer_error_.clear();
         } catch (const std::exception &error) {
