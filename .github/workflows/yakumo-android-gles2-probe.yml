@@ -8,6 +8,7 @@ on:
       - "Yakumo-Android-Legacy/android-gles2-probe/**"
       - "Yakumo-Android-Legacy/gles2-shaders/**"
       - "Yakumo-Android-Legacy/gles2-backend/**"
+      - "Yakumo-Android-Legacy/tools/**"
       - ".github/workflows/yakumo-android-gles2-probe.yml"
   workflow_dispatch:
 
