@@ -801,7 +801,8 @@ bool Gles2Renderer::submit_impl(const DrawCall &draw, bool textured) {
         } else {
             std::copy(source.position.begin(), source.position.end(), vertex.position);
         }
-        const std::uint32_t rgba = source.color;
+        const std::uint32_t rgba = (!draw.has_vertex_color && !draw.lighting_enabled)
+            ? draw.material_color : source.color;
         vertex.texcoord[0] = source.texcoord[0];
         vertex.texcoord[1] = source.texcoord[1];
         vertex.color[0] = static_cast<GLubyte>(rgba & 0xffu);
