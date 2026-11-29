@@ -65,7 +65,7 @@ A standalone first-pass implementation now lives in `gles2-backend/`:
 - It handles object-space MVP transforms, PSP through-mode coordinate conversion, vertex colour, primitive selection, depth test/write and face culling.
 - It rejects raw-vertex decode rather than rendering invalid geometry.
 - It expands PSP sprite vertex pairs into two triangles, preserving the GE's second-vertex depth/color/normal rule.
-- A separate CPU decoder now converts PSP 5650/5551/4444/8888 and CLUT4/8/16/32 textures, including block-aligned swizzled payloads, into RGBA8888. It is not yet wired to guest-memory reads or GLES texture upload.
+- A CPU decoder converts PSP 5650/5551/4444/8888 and CLUT4/8/16/32 textures, including block-aligned swizzled payloads, into RGBA8888. The renderer now has a GuestMemory submission overload that snapshots texture and CLUT bytes, uploads changed images to a GLES2 texture, caches the last uploaded texture, applies UV transforms and PSP texture functions (modulate/decal/blend/replace/add), and samples it in the draw shader.
 - DXT1/3/5 remain explicitly unsupported by this GLES2 decoder.
 - Its CMake target links only GLESv2 and includes the pinned upstream GPU/PSP headers.
 
