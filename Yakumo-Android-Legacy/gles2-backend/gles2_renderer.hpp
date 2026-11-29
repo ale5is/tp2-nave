@@ -88,6 +88,7 @@ private:
     std::uint32_t display_target_stride_{};
     std::uint32_t display_target_format_{};
     bool has_display_target_{};
+    bool supports_blend_minmax_{};
     std::string last_error_;
 };
 
