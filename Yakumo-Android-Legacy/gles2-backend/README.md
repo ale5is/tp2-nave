@@ -27,7 +27,7 @@ This directory contains a separate GLES2 backend against Yakumo's existing
   list, detaches even on exceptions, and returns the backend health result.
   Detach the bridge before either referenced object is destroyed.
 - PSP through-mode coordinate conversion for a 480x272 target, frame clear/flush and resize.
-- `select_display_framebuffer(address, stride, format)` selects the exact PSP display target for presentation, resolves canonical guest-address aliases and rejects stride/format mismatches; `clear_display_framebuffer()` restores the bootstrap last-drawn-target fallback. The pinned Yakumo draw-sink interface does not itself expose `sceDisplaySetFrameBuf`, so the HLE/platform layer still needs to call this API.
+- `select_display_framebuffer(address, stride, format)` selects the exact PSP display target for presentation and resolves canonical guest-address aliases. `end_frame(memory)` can also present CPU-produced main-RAM display buffers: it decodes PSP 5650/5551/4444/8888 rows using the guest stride, validates the mapped extent, uploads a dedicated GLES2 texture and presents it. A missing EDRAM FBO is an explicit error rather than a stale-memory fallback. `clear_display_framebuffer()` restores the bootstrap last-drawn-target fallback. The pinned Yakumo draw-sink interface does not itself expose `sceDisplaySetFrameBuf`, so the HLE/platform layer still needs to call this API.
 - Per-address GLES2 offscreen color/depth targets. Exact-base framebuffer texture aliases are copied with `glCopyTexImage2D` into a separate sampling texture, never sampled from the currently attached color texture; the copy is refreshed after subsequent draws via a target draw serial.
 - Pending framebuffer-alias texture selection is consumed at the start of each draw submission, so an early validation failure cannot leak a previous draw's transient texture into a later submission.
 - The framebuffer sampling copy has an explicit validity bit: a newly allocated copy is populated even when its target draw serial is still zero, avoiding a first-use sample from undefined texture storage.
@@ -39,12 +39,12 @@ This is a backend seam and prototype, not a complete Android Yakumo port. It is
 not yet installed into the upstream Android application/runtime. Framebuffer
 support is still partial: the backend owns per-address offscreen targets,
 tracks stride/format and draw serial, creates separate sampling copies for
-framebuffer texture aliases, and has an initial readback path for GE block
-transfers. The full HLE display-flip lifecycle and CPU/main-RAM framebuffer
-upload are not integrated, and guest-memory alias detection remains sampled
+framebuffer texture aliases, has readback for GE block transfers, and now has
+an explicit CPU/main-RAM display upload path. The full HLE display-flip
+lifecycle is not integrated, and guest-memory alias detection remains sampled
 rather than a write-generation guarantee.
 
-The framebuffer path now has an initial GE-transfer write-back path and an explicit display-buffer selection API. The remaining integration step is wiring the PSP sceDisplaySetFrameBuf HLE call into that API and validating the complete presentation lifecycle. Other outstanding work includes exact separate fixed-colour blend behavior, movie upload, UI/ImGui, SDL event/input lifecycle, full raw-vertex GPU decode/skinning. Lighting and fog now have initial GLES2 shader implementations, but still need image-by-image comparison against Vulkan on representative scenes and profiling on the Mali-450. 
+The framebuffer path now has an initial GE-transfer write-back path and an explicit display-buffer selection API. The remaining integration step is wiring the PSP sceDisplaySetFrameBuf HLE call into that API and validating the complete presentation lifecycle. Other outstanding work includes exact separate fixed-colour blend behavior, UI/ImGui, SDL event/input lifecycle, full raw-vertex GPU decode/skinning. Lighting and fog now have initial GLES2 shader implementations, but still need image-by-image comparison against Vulkan on representative scenes and profiling on the Mali-450. 
 
 The caller must create and make a GLES2 EGL context current before
 `initialize()`, and call `shutdown()` while that context is current. The
