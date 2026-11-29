@@ -41,6 +41,105 @@ std::uint32_t read_u32(const std::uint8_t *p) {
         (static_cast<std::uint32_t>(p[3]) << 24u);
 }
 
+std::uint32_t decode_dxt_color(const std::uint8_t *block, std::uint32_t texel, bool allow_transparency) {
+    const std::uint32_t indices = read_u32(block);
+    const std::uint32_t selector = (indices >> (texel * 2u)) & 3u;
+    const std::uint16_t endpoint0 = static_cast<std::uint16_t>(read_u16(block + 4u));
+    const std::uint16_t endpoint1 = static_cast<std::uint16_t>(read_u16(block + 6u));
+    const std::uint32_t color0 = expand_5650(endpoint0);
+    const std::uint32_t color1 = expand_5650(endpoint1);
+    const auto channel = [](std::uint32_t color, unsigned shift) {
+        return (color >> shift) & 0xffu;
+    };
+    const bool four_colors = endpoint0 > endpoint1 || !allow_transparency;
+    std::uint32_t r = 0u, g = 0u, b = 0u, a = 255u;
+    switch (selector) {
+    case 0u:
+        r = channel(color0, 0u); g = channel(color0, 8u); b = channel(color0, 16u);
+        break;
+    case 1u:
+        r = channel(color1, 0u); g = channel(color1, 8u); b = channel(color1, 16u);
+        break;
+    case 2u:
+        if (four_colors) {
+            r = (2u * channel(color0, 0u) + channel(color1, 0u)) / 3u;
+            g = (2u * channel(color0, 8u) + channel(color1, 8u)) / 3u;
+            b = (2u * channel(color0, 16u) + channel(color1, 16u)) / 3u;
+        } else {
+            r = (channel(color0, 0u) + channel(color1, 0u)) / 2u;
+            g = (channel(color0, 8u) + channel(color1, 8u)) / 2u;
+            b = (channel(color0, 16u) + channel(color1, 16u)) / 2u;
+        }
+        break;
+    default:
+        if (four_colors) {
+            r = (channel(color0, 0u) + 2u * channel(color1, 0u)) / 3u;
+            g = (channel(color0, 8u) + 2u * channel(color1, 8u)) / 3u;
+            b = (channel(color0, 16u) + 2u * channel(color1, 16u)) / 3u;
+        } else {
+            a = 0u;
+        }
+        break;
+    }
+    return (a << 24u) | (b << 16u) | (g << 8u) | r;
+}
+
+std::uint32_t decode_dxt_alpha(const std::uint8_t *block, std::uint32_t texel, TextureFormat format) {
+    if (format == TextureFormat::Dxt3) {
+        const std::uint32_t row = texel / 4u;
+        const std::uint32_t column = texel % 4u;
+        const std::uint32_t packed = read_u16(block + 8u + row * 2u);
+        return ((packed >> (column * 4u)) & 0x0fu) * 17u;
+    }
+
+    const std::uint64_t alpha_indices =
+        static_cast<std::uint64_t>(read_u16(block + 12u)) |
+        (static_cast<std::uint64_t>(read_u32(block + 8u)) << 16u);
+    const std::uint32_t selector = static_cast<std::uint32_t>((alpha_indices >> (texel * 3u)) & 7u);
+    const std::uint32_t alpha0 = block[14u];
+    const std::uint32_t alpha1 = block[15u];
+    if (selector == 0u) return alpha0;
+    if (selector == 1u) return alpha1;
+    if (alpha0 > alpha1)
+        return ((8u - selector) * alpha0 + (selector - 1u) * alpha1) / 7u;
+    if (selector < 6u)
+        return ((6u - selector) * alpha0 + (selector - 1u) * alpha1) / 5u;
+    return selector == 6u ? 0u : 255u;
+}
+
+bool decode_dxt_texture(
+    const TextureState &t, const std::uint8_t *texels, std::size_t texel_bytes,
+    std::vector<std::uint32_t> &rgba) {
+    if (t.swizzled) return false;
+    const std::uint32_t width = t.width;
+    const std::uint32_t height = t.height;
+    const std::uint32_t buffer_width = std::max<std::uint32_t>(t.buffer_width, width);
+    const std::uint32_t blocks_per_row = (buffer_width + 3u) / 4u;
+    const std::uint32_t block_rows = (height + 3u) / 4u;
+    const std::uint32_t block_bytes = t.format == TextureFormat::Dxt1 ? 8u : 16u;
+    const std::uint64_t required = static_cast<std::uint64_t>(blocks_per_row) * block_rows * block_bytes;
+    if (required > texel_bytes || required > std::numeric_limits<std::size_t>::max()) return false;
+
+    rgba.assign(static_cast<std::size_t>(width) * height, 0xff000000u);
+    for (std::uint32_t y = 0u; y < height; ++y) {
+        for (std::uint32_t x = 0u; x < width; ++x) {
+            const std::uint32_t block_x = x / 4u;
+            const std::uint32_t block_y = y / 4u;
+            const std::size_t block_offset =
+                (static_cast<std::size_t>(block_y) * blocks_per_row + block_x) * block_bytes;
+            const std::uint8_t *block = texels + block_offset;
+            const std::uint32_t local_texel = (y & 3u) * 4u + (x & 3u);
+            std::uint32_t color = decode_dxt_color(block, local_texel, t.format == TextureFormat::Dxt1);
+            if (t.format != TextureFormat::Dxt1) {
+                const std::uint32_t alpha = decode_dxt_alpha(block, local_texel, t.format);
+                color = (color & 0x00ffffffu) | (alpha << 24u);
+            }
+            rgba[static_cast<std::size_t>(y) * width + x] = color;
+        }
+    }
+    return true;
+}
+
 std::uint32_t palette_color(
     const TextureState &t, const std::uint8_t *clut, std::size_t bytes, std::uint32_t index, bool &ok) {
     const std::uint32_t entry = ((index >> t.clut_shift) & t.clut_mask) | (t.clut_offset << 4u);
@@ -77,6 +176,8 @@ bool decode_gles2_texture(
     const std::uint32_t height = t.height;
     if (texels == nullptr || width == 0u || height == 0u || width > 1024u || height > 1024u)
         return false;
+    if (t.format == TextureFormat::Dxt1 || t.format == TextureFormat::Dxt3 || t.format == TextureFormat::Dxt5)
+        return decode_dxt_texture(t, texels, texel_bytes, rgba);
 
     std::uint32_t bits = 0u;
     switch (t.format) {
